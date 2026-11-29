@@ -2,9 +2,14 @@ import { PLATAFORMA_WEB } from '../config/apiConfig';
 import { ApiClient, ApiException } from '../core/network/apiClient';
 import {
   type Login2faChallenge,
+  type Metodo2FA,
+  type TotpConfiguracion,
+  type TotpEstado,
   type UserSession,
   normalizarRolUsuario,
   parseLogin2faChallenge,
+  parseTotpConfiguracion,
+  parseTotpEstado,
   parseUserSession,
 } from '../models/auth';
 
@@ -12,6 +17,7 @@ export interface SolicitudPreLoginParams {
   correo: string;
   password: string;
   forzarCierreSesion?: boolean;
+  metodoPreferido?: Metodo2FA;
 }
 
 export interface Verificacion2faParams {
@@ -19,6 +25,7 @@ export interface Verificacion2faParams {
   password: string;
   codigo2FA: string;
   forzarCierreSesion?: boolean;
+  metodo2FA?: Metodo2FA;
 }
 
 export class AuthService {
@@ -32,18 +39,23 @@ export class AuthService {
     correo,
     password,
     forzarCierreSesion = false,
+    metodoPreferido,
   }: SolicitudPreLoginParams): Promise<Login2faChallenge> {
     try {
+      const body: Record<string, unknown> = {
+        correo: correo.trim(),
+        password,
+        plataforma: PLATAFORMA_WEB,
+        forzarCierreSesion,
+      };
+      if (metodoPreferido) {
+        body.metodoPreferido = metodoPreferido;
+      }
       const response = await this.apiClient.postJson<Record<string, unknown>>(
         '/auth/login/2fa/solicitar',
         {
           requiereAuth: false,
-          body: {
-            correo: correo.trim(),
-            password,
-            plataforma: PLATAFORMA_WEB,
-            forzarCierreSesion,
-          },
+          body,
         },
       );
       return parseLogin2faChallenge(response.data ?? {});
@@ -88,19 +100,24 @@ export class AuthService {
     password,
     codigo2FA,
     forzarCierreSesion = false,
+    metodo2FA,
   }: Verificacion2faParams): Promise<UserSession> {
     try {
+      const body: Record<string, unknown> = {
+        correo: correo.trim(),
+        password,
+        codigo2FA: codigo2FA.trim(),
+        plataforma: PLATAFORMA_WEB,
+        forzarCierreSesion,
+      };
+      if (metodo2FA) {
+        body.metodo2FA = metodo2FA;
+      }
       const response = await this.apiClient.postJson<Record<string, unknown>>(
         '/auth/login/2fa/verificar',
         {
           requiereAuth: false,
-          body: {
-            correo: correo.trim(),
-            password,
-            codigo2FA: codigo2FA.trim(),
-            plataforma: PLATAFORMA_WEB,
-            forzarCierreSesion,
-          },
+          body,
         },
       );
       return parseUserSession(response.data ?? {}, correo.trim());
@@ -190,5 +207,35 @@ export class AuthService {
       await this.apiClient.postJson('/auth/logout');
     } catch {
     }
+  }
+
+  async consultarEstadoTotp(): Promise<TotpEstado> {
+    const response = await this.apiClient.getJson<Record<string, unknown>>('/auth/totp/estado');
+    return parseTotpEstado(response.data ?? {});
+  }
+
+  async configurarTotp(): Promise<TotpConfiguracion> {
+    const response = await this.apiClient.postJson<Record<string, unknown>>(
+      '/auth/totp/configurar',
+      { body: {} },
+    );
+    return parseTotpConfiguracion(response.data ?? {});
+  }
+
+  async activarTotp(codigo: string): Promise<TotpEstado> {
+    const response = await this.apiClient.postJson<Record<string, unknown>>('/auth/totp/activar', {
+      body: { codigo: codigo.trim() },
+    });
+    return parseTotpEstado(response.data ?? {});
+  }
+
+  async desactivarTotp(password: string): Promise<TotpEstado> {
+    const response = await this.apiClient.postJson<Record<string, unknown>>(
+      '/auth/totp/desactivar',
+      {
+        body: { password },
+      },
+    );
+    return parseTotpEstado(response.data ?? {});
   }
 }

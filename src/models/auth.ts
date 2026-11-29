@@ -1,3 +1,5 @@
+export type Metodo2FA = 'EMAIL' | 'TOTP';
+
 export interface ConflictoSesion {
   sesionActivaExistente: boolean;
   plataformaActiva: string;
@@ -16,6 +18,22 @@ export interface Login2faChallenge {
   mensaje: string;
   correoEnviado?: boolean;
   correoDestinoEnmascarado?: string;
+  metodosDisponibles?: Metodo2FA[];
+  metodoRecomendado?: Metodo2FA;
+  totpHabilitado?: boolean;
+}
+
+export interface TotpEstado {
+  habilitado: boolean;
+  correo?: string;
+}
+
+export interface TotpConfiguracion {
+  secretoManual: string;
+  otpauthUri: string;
+  qrDataUri: string;
+  emisor: string;
+  cuenta: string;
 }
 
 export type RolUsuario = 'CLIENTE' | 'EJECUTIVO';
@@ -79,7 +97,30 @@ export function parseConflictoSesion(json: Record<string, unknown>): ConflictoSe
   };
 }
 
+export function normalizarMetodo2FA(value: unknown): Metodo2FA {
+  const limpio = typeof value === 'string' ? value.trim().toUpperCase() : '';
+  return limpio === 'TOTP' ? 'TOTP' : 'EMAIL';
+}
+
 export function parseLogin2faChallenge(json: Record<string, unknown>): Login2faChallenge {
+  const metodosRaw = Array.isArray(json.metodosDisponibles)
+    ? json.metodosDisponibles
+        .map((item) => String(item ?? '').trim().toUpperCase())
+        .filter((item): item is Metodo2FA => item === 'EMAIL' || item === 'TOTP')
+    : [];
+  const totpHabilitado =
+    typeof json.totpHabilitado === 'boolean'
+      ? json.totpHabilitado
+      : metodosRaw.includes('TOTP');
+  const metodosDisponibles: Metodo2FA[] =
+    metodosRaw.length > 0 ? metodosRaw : totpHabilitado ? ['TOTP', 'EMAIL'] : ['EMAIL'];
+  const metodoRecomendado: Metodo2FA =
+    json.metodoRecomendado !== undefined
+      ? normalizarMetodo2FA(json.metodoRecomendado)
+      : totpHabilitado
+        ? 'TOTP'
+        : 'EMAIL';
+
   return {
     requiere2FA: typeof json.requiere2FA === 'boolean' ? json.requiere2FA : true,
     correo: String(json.correo ?? ''),
@@ -90,6 +131,26 @@ export function parseLogin2faChallenge(json: Record<string, unknown>): Login2faC
     mensaje: String(json.mensaje ?? 'Ingresa el código de verificación de 6 dígitos.'),
     correoEnviado: typeof json.correoEnviado === 'boolean' ? json.correoEnviado : undefined,
     correoDestinoEnmascarado: toStringOrUndefined(json.correoDestinoEnmascarado),
+    metodosDisponibles,
+    metodoRecomendado,
+    totpHabilitado,
+  };
+}
+
+export function parseTotpEstado(json: Record<string, unknown>): TotpEstado {
+  return {
+    habilitado: Boolean(json.habilitado),
+    correo: toStringOrUndefined(json.correo),
+  };
+}
+
+export function parseTotpConfiguracion(json: Record<string, unknown>): TotpConfiguracion {
+  return {
+    secretoManual: String(json.secretoManual ?? ''),
+    otpauthUri: String(json.otpauthUri ?? ''),
+    qrDataUri: String(json.qrDataUri ?? ''),
+    emisor: String(json.emisor ?? 'GestoPago Digital'),
+    cuenta: String(json.cuenta ?? ''),
   };
 }
 

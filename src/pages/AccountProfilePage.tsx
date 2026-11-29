@@ -4,11 +4,14 @@ import {
   AlertCircle,
   AlertTriangle,
   CheckCircle2,
+  Copy,
   KeyRound,
   MapPin,
+  QrCode,
   RefreshCw,
   Save,
   ShieldAlert,
+  Smartphone,
   Trash2,
   User,
   X,
@@ -21,7 +24,7 @@ import {
 } from '../components/FormValidationFeedback';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
-import { esUsuarioEjecutivo } from '../models/auth';
+import { type TotpConfiguracion, esUsuarioEjecutivo } from '../models/auth';
 import {
   type ClientePerfil,
   REGEX_PASSWORD_SEGURA,
@@ -58,6 +61,7 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
   const navigate = useNavigate();
   const {
     apiClient,
+    authService,
     sesionActual,
     verificarVigenciaSesion,
     actualizarPerfilLocal,
@@ -92,6 +96,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
   const [confirmacionBajaTexto, setConfirmacionBajaTexto] = useState('');
   const [procesandoBaja, setProcesandoBaja] = useState(false);
   const [errorBaja, setErrorBaja] = useState<string | null>(null);
+
+  const [totpHabilitado, setTotpHabilitado] = useState(false);
+  const [cargandoTotp, setCargandoTotp] = useState(false);
+  const [configTotp, setConfigTotp] = useState<TotpConfiguracion | null>(null);
+  const [codigoActivarTotp, setCodigoActivarTotp] = useState('');
+  const [passwordDesactivarTotp, setPasswordDesactivarTotp] = useState('');
+  const [claveTotpCopiada, setClaveTotpCopiada] = useState(false);
+  const [errorTotp, setErrorTotp] = useState<string | null>(null);
+  const [exitoTotp, setExitoTotp] = useState<string | null>(null);
 
   const erroresEnVivo = useMemo(
     () => (perfil ? validarCamposClienteBase(perfil) : {}),
@@ -144,6 +157,23 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
   useEffect(() => {
     void cargarPerfil();
   }, [cargarPerfil]);
+
+  useEffect(() => {
+    let cancelado = false;
+    const consultarEstado = async () => {
+      try {
+        const estado = await authService.consultarEstadoTotp();
+        if (!cancelado) {
+          setTotpHabilitado(estado.habilitado);
+        }
+      } catch {
+      }
+    };
+    void consultarEstado();
+    return () => {
+      cancelado = true;
+    };
+  }, [authService]);
 
   const actualizarCampo = <K extends keyof ClientePerfil>(campo: K, valor: ClientePerfil[K]) => {
     setPerfil((prev) => (prev ? { ...prev, [campo]: valor } : prev));
@@ -336,6 +366,94 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
       );
     } finally {
       setProcesandoBaja(false);
+    }
+  };
+
+  const manejarConfigurarTotp = async () => {
+    if (cargandoTotp) return;
+    setCargandoTotp(true);
+    setErrorTotp(null);
+    setExitoTotp(null);
+    setClaveTotpCopiada(false);
+    try {
+      const configuracion = await authService.configurarTotp();
+      setConfigTotp(configuracion);
+      setCodigoActivarTotp('');
+    } catch (error) {
+      setErrorTotp(
+        error instanceof ApiException
+          ? error.message
+          : 'No se pudo generar el código QR de Google Authenticator.',
+      );
+    } finally {
+      setCargandoTotp(false);
+    }
+  };
+
+  const manejarCopiarClaveTotp = async () => {
+    if (!configTotp?.secretoManual) return;
+    try {
+      await navigator.clipboard?.writeText(configTotp.secretoManual);
+      setClaveTotpCopiada(true);
+    } catch {
+      setClaveTotpCopiada(false);
+    }
+  };
+
+  const manejarActivarTotp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (cargandoTotp) return;
+    const codigoLimpio = codigoActivarTotp.trim();
+    if (!/^[0-9]{6}$/.test(codigoLimpio)) {
+      setErrorTotp('Ingresa el código de 6 dígitos mostrado en Google Authenticator.');
+      return;
+    }
+    setCargandoTotp(true);
+    setErrorTotp(null);
+    setExitoTotp(null);
+    try {
+      const estado = await authService.activarTotp(codigoLimpio);
+      setTotpHabilitado(estado.habilitado);
+      setConfigTotp(null);
+      setCodigoActivarTotp('');
+      setExitoTotp(
+        'Google Authenticator activado correctamente. Ya puedes elegirlo al iniciar sesión.',
+      );
+    } catch (error) {
+      setErrorTotp(
+        error instanceof ApiException
+          ? error.message
+          : 'El código ingresado no coincide con Google Authenticator.',
+      );
+    } finally {
+      setCargandoTotp(false);
+    }
+  };
+
+  const manejarDesactivarTotp = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (cargandoTotp) return;
+    if (passwordDesactivarTotp.trim().length === 0) {
+      setErrorTotp('Ingresa tu contraseña actual para desactivar Google Authenticator.');
+      return;
+    }
+    setCargandoTotp(true);
+    setErrorTotp(null);
+    setExitoTotp(null);
+    try {
+      const estado = await authService.desactivarTotp(passwordDesactivarTotp);
+      setTotpHabilitado(estado.habilitado);
+      setPasswordDesactivarTotp('');
+      setConfigTotp(null);
+      setExitoTotp('Google Authenticator desactivado. Seguirá disponible el código OTP por correo.');
+    } catch (error) {
+      setErrorTotp(
+        error instanceof ApiException
+          ? error.message
+          : 'No se pudo desactivar Google Authenticator.',
+      );
+    } finally {
+      setCargandoTotp(false);
     }
   };
 
@@ -1107,6 +1225,199 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
           </button>
         </section>
       </div>
+
+      <section className="bg-white rounded-2xl border border-borde p-6 shadow-xs space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-borde pb-3">
+          <div className="flex items-center gap-2">
+            <Smartphone className="w-5 h-5 text-primario" />
+            <div>
+              <h2 className="text-lg font-bold text-slate-900">Google Authenticator (2FA)</h2>
+              <p className="text-xs text-slate-500">
+                Usa códigos temporales de 6 dígitos desde tu teléfono además del OTP por correo.
+              </p>
+            </div>
+          </div>
+          <span
+            className={`px-3 py-1 rounded-full text-xs font-bold ${
+              totpHabilitado
+                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                : 'bg-slate-100 text-slate-600 border border-borde'
+            }`}
+          >
+            {totpHabilitado ? 'Activo' : 'No vinculado'}
+          </span>
+        </div>
+
+        {errorTotp && (
+          <div
+            role="alert"
+            className="rounded-xl border border-red-200 bg-red-50 p-3 flex items-start gap-2 text-xs sm:text-sm text-red-800"
+          >
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+            <span>{errorTotp}</span>
+          </div>
+        )}
+
+        {exitoTotp && (
+          <div
+            role="status"
+            className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 flex items-start gap-2 text-xs sm:text-sm text-emerald-800"
+          >
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+            <span>{exitoTotp}</span>
+          </div>
+        )}
+
+        {totpHabilitado ? (
+          <form noValidate onSubmit={(e) => void manejarDesactivarTotp(e)} className="space-y-4">
+            <p className="text-sm text-slate-600">
+              Tu cuenta ya solicita Google Authenticator al iniciar sesión y mantiene el código OTP
+              por correo como respaldo.
+            </p>
+            <div className="max-w-md space-y-2">
+              <label
+                htmlFor="totp-password-desactivar"
+                className="block text-xs font-semibold text-slate-700"
+              >
+                Contraseña actual para desvincular *
+              </label>
+              <input
+                id="totp-password-desactivar"
+                type="password"
+                maxLength={72}
+                placeholder="Ingresa tu contraseña actual"
+                value={passwordDesactivarTotp}
+                onChange={(e) => {
+                  setPasswordDesactivarTotp(sanitizarSinEspacios(e.target.value, 72));
+                  if (errorTotp) setErrorTotp(null);
+                }}
+                className={claseInput(false)}
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={cargandoTotp}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-red-300 bg-red-50 px-4 py-2.5 text-sm font-semibold text-red-700 hover:bg-red-600 hover:text-white disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <ShieldAlert className="w-4 h-4" />
+              <span>
+                {cargandoTotp ? 'Desactivando...' : 'Desactivar Google Authenticator'}
+              </span>
+            </button>
+          </form>
+        ) : !configTotp ? (
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <p className="text-sm text-slate-600">
+              Vincula la aplicación Google Authenticator escaneando un código QR o ingresando la
+              clave manual en tu dispositivo.
+            </p>
+            <button
+              type="button"
+              disabled={cargandoTotp}
+              onClick={() => void manejarConfigurarTotp()}
+              className="shrink-0 inline-flex items-center justify-center gap-2 rounded-xl bg-primario px-4 py-2.5 text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-60 transition-colors cursor-pointer"
+            >
+              <QrCode className="w-4 h-4" />
+              <span>
+                {cargandoTotp ? 'Generando QR...' : 'Configurar Google Authenticator'}
+              </span>
+            </button>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+            <div className="flex flex-col items-center rounded-xl border border-borde bg-slate-50 p-4 space-y-3 text-center">
+              <img
+                src={configTotp.qrDataUri}
+                alt="Código QR de Google Authenticator"
+                className="w-44 h-44 rounded-lg border border-borde bg-white p-2"
+              />
+              <div className="w-full space-y-1.5">
+                <p className="text-xs font-semibold text-slate-600">Clave manual (Base32):</p>
+                <div className="flex items-center justify-center gap-2">
+                  <code className="rounded-lg border border-borde bg-white px-2.5 py-1 text-xs font-mono font-bold text-slate-900 break-all">
+                    {configTotp.secretoManual}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={() => void manejarCopiarClaveTotp()}
+                    className="inline-flex items-center gap-1 rounded-lg border border-borde bg-white px-2.5 py-1 text-xs font-semibold text-primario hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" />
+                    <span>{claveTotpCopiada ? 'Copiada' : 'Copiar clave'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <form noValidate onSubmit={(e) => void manejarActivarTotp(e)} className="space-y-4">
+              <p className="text-sm text-slate-600">
+                1. Escanea el QR con Google Authenticator.
+                <br />
+                2. Escribe el código de 6 dígitos que aparece en la app para confirmar la
+                vinculación.
+              </p>
+              <div>
+                <label
+                  htmlFor="totp-codigo-activar"
+                  className="block text-xs font-semibold text-slate-700 mb-1"
+                >
+                  Código de 6 dígitos *
+                </label>
+                <input
+                  id="totp-codigo-activar"
+                  type="text"
+                  inputMode="numeric"
+                  minLength={6}
+                  maxLength={6}
+                  placeholder="Ej. 123456"
+                  value={codigoActivarTotp}
+                  onChange={(e) => {
+                    setCodigoActivarTotp(sanitizarSoloDigitos(e.target.value, 6));
+                    if (errorTotp) setErrorTotp(null);
+                  }}
+                  className={claseInput(
+                    codigoActivarTotp.length > 0 && !/^[0-9]{6}$/.test(codigoActivarTotp),
+                  )}
+                />
+                <FieldLiveStatus
+                  valor={codigoActivarTotp}
+                  error={
+                    codigoActivarTotp.length === 0
+                      ? 'Pendiente de capturar 6 dígitos'
+                      : !/^[0-9]{6}$/.test(codigoActivarTotp)
+                        ? `Faltan ${6 - codigoActivarTotp.length} dígitos`
+                        : null
+                  }
+                  ayudaPendiente="6 dígitos generados por Google Authenticator"
+                  ayudaValido="Código completo para activar"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="submit"
+                  disabled={cargandoTotp}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-primario px-4 py-2.5 text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-60 transition-colors cursor-pointer"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{cargandoTotp ? 'Verificando...' : 'Confirmar y activar'}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={cargandoTotp}
+                  onClick={() => {
+                    setConfigTotp(null);
+                    setCodigoActivarTotp('');
+                  }}
+                  className="inline-flex items-center justify-center rounded-xl border border-borde px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </form>
+          </div>
+        )}
+      </section>
 
       {modalBajaAbierto && (
         <div
