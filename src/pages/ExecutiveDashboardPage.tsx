@@ -53,6 +53,7 @@ import type { PurchaseTransactionResult } from '../models/transaction';
 import { ClienteService } from '../services/clienteService';
 import { EjecutivoService } from '../services/ejecutivoService';
 import { TransactionService } from '../services/transactionService';
+import { filtrarEntradaSinScript } from '../utils/antiScriptGuard';
 
 type PestanaEjecutivo = 'clientes' | 'cuentas' | 'usuarios';
 
@@ -652,9 +653,13 @@ export function ExecutiveDashboardPage({
                   type="text"
                   placeholder="Ej. Ana López"
                   value={filtrosClientes.nombre}
-                  onChange={(e) =>
-                    setFiltrosClientes((prev) => ({ ...prev, nombre: e.target.value }))
-                  }
+                  onChange={(e) => {
+                    const valor = e.target.value;
+                    setFiltrosClientes((prev) => ({
+                      ...prev,
+                      nombre: filtrarEntradaSinScript(valor, prev.nombre),
+                    }));
+                  }}
                   className={INPUT_CLASS}
                 />
               </div>
@@ -1554,7 +1559,12 @@ export function ExecutiveDashboardPage({
                 id="ej-confirmar-baja"
                 type="text"
                 value={confirmacionBajaTexto}
-                onChange={(e) => setConfirmacionBajaTexto(e.target.value)}
+                onChange={(e) => {
+                  const valor = e.target.value;
+                  setConfirmacionBajaTexto((prev) =>
+                    filtrarEntradaSinScript(valor, prev),
+                  );
+                }}
                 placeholder="BAJA"
                 className={INPUT_CLASS}
               />

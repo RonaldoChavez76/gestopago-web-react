@@ -21,6 +21,7 @@ import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import type { CatalogProduct, ProductCategory } from '../models/product';
 import { CatalogService } from '../services/catalogService';
+import { filtrarEntradaSinScript } from '../utils/antiScriptGuard';
 
 type CategoryFilter = 'Todos' | ProductCategory;
 
@@ -201,7 +202,10 @@ export function CatalogPage({ catalogServiceOverride }: CatalogPageProps) {
               aria-label="Buscar productos"
               placeholder="Buscar por producto, compañía o código (ej. Telcel, CFE, 582)..."
               value={filtroBusqueda}
-              onChange={(e) => setFiltroBusqueda(e.target.value)}
+              onChange={(e) => {
+                const valor = e.target.value;
+                setFiltroBusqueda((prev) => filtrarEntradaSinScript(valor, prev));
+              }}
               className="w-full rounded-xl border border-borde bg-fondo/40 pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
             />
             {filtroBusqueda.length > 0 && (

@@ -17,6 +17,7 @@ import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import type { PurchaseTransactionResult } from '../models/transaction';
 import { TransactionService } from '../services/transactionService';
+import { filtrarEntradaSinScript } from '../utils/antiScriptGuard';
 
 type TipoFiltroHistorial = 'Todas' | 'Recargas' | 'Servicios';
 type EstadoFiltroHistorial = 'Todos' | 'Exitosas' | 'Rechazadas';
@@ -180,7 +181,10 @@ export function HistoryPage({ transactionServiceOverride }: HistoryPageProps) {
             aria-label="Buscar en historial"
             placeholder="Buscar por producto, UPC, idTx, autorización, teléfono o motivo..."
             value={busqueda}
-            onChange={(e) => setBusqueda(e.target.value)}
+            onChange={(e) => {
+              const valor = e.target.value;
+              setBusqueda((prev) => filtrarEntradaSinScript(valor, prev));
+            }}
             className="w-full rounded-xl border border-borde bg-fondo/40 pl-10 pr-10 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
           />
           {busqueda.length > 0 && (

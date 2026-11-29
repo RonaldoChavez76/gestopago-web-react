@@ -7,6 +7,7 @@ import {
   CreditCard,
   DollarSign,
   KeyRound,
+  Lock,
   Phone,
   QrCode,
   Shield,
@@ -60,7 +61,7 @@ export function PurchasePage({
   const [montoTexto, setMontoTexto] = useState(() =>
     producto ? (producto.precio > 0 ? producto.precio.toFixed(2) : '50.00') : '',
   );
-  const [cuenta, setCuenta] = useState(
+  const [cuenta] = useState(
     () => sesionActual?.numeroCuenta ?? '4229215075268914',
   );
   const [codigo2FA, setCodigo2FA] = useState('');
@@ -440,19 +441,18 @@ export function PurchasePage({
                 inputMode="numeric"
                 minLength={16}
                 maxLength={16}
+                readOnly
+                aria-readonly="true"
                 value={cuenta}
-                onChange={(e) => {
-                  setCuenta(sanitizarSoloDigitos(e.target.value, 16));
-                  if (errorFormulario) setErrorFormulario(null);
-                }}
-                className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
+                className="w-full rounded-xl border border-borde bg-slate-50 pl-10 pr-10 py-2.5 text-sm font-mono font-semibold text-slate-700 focus:outline-none cursor-not-allowed"
               />
+              <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
             </div>
             <FieldLiveStatus
               valor={cuenta}
               error={errorCuentaEnVivo}
               ayudaPendiente="16 dígitos numéricos de la cuenta de cargo"
-              ayudaValido="Cuenta de 16 dígitos válida"
+              ayudaValido="Cuenta vinculada a tu sesión (solo lectura)"
             />
           </div>
 

@@ -4,6 +4,7 @@ import { AlertCircle, LogOut, RotateCcw, ShieldAlert } from 'lucide-react';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import { ClienteService } from '../services/clienteService';
+import { filtrarEntradaSinScript } from '../utils/antiScriptGuard';
 
 export interface InactiveAccountGateProps {
   clienteServiceOverride?: ClienteService;
@@ -126,7 +127,10 @@ export function InactiveAccountGate({ clienteServiceOverride }: InactiveAccountG
               id="reactivar-confirmacion"
               type="text"
               value={confirmacion}
-              onChange={(e) => setConfirmacion(e.target.value)}
+              onChange={(e) => {
+                const valor = e.target.value;
+                setConfirmacion((prev) => filtrarEntradaSinScript(valor, prev));
+              }}
               placeholder="ACTIVAR"
               className="w-full rounded-xl border border-borde bg-white px-3.5 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
             />

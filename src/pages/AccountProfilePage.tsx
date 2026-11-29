@@ -40,6 +40,7 @@ import {
   validarCamposClienteBase,
 } from '../models/cliente';
 import { ClienteService } from '../services/clienteService';
+import { filtrarEntradaSinScript } from '../utils/antiScriptGuard';
 
 export interface AccountProfilePageProps {
   clienteServiceOverride?: ClienteService;
@@ -1147,7 +1148,12 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
                 type="text"
                 placeholder="BAJA"
                 value={confirmacionBajaTexto}
-                onChange={(e) => setConfirmacionBajaTexto(e.target.value)}
+                onChange={(e) => {
+                  const valor = e.target.value;
+                  setConfirmacionBajaTexto((prev) =>
+                    filtrarEntradaSinScript(valor, prev),
+                  );
+                }}
                 className="w-full rounded-xl border border-borde bg-white px-3.5 py-2.5 text-sm font-semibold text-slate-900 focus:border-red-500 focus:outline-none focus:ring-2 focus:ring-red-200"
               />
             </div>

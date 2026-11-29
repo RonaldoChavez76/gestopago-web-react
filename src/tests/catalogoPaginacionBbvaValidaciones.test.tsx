@@ -269,11 +269,19 @@ describe('Catálogo paginado, logos GestoPago, tarjeta BBVA y validaciones de fo
     );
 
     const cuentaInput = screen.getByLabelText(/Cuenta bancaria de cargo/i);
-    await user.clear(cuentaInput);
-    await user.type(cuentaInput, '42292150');
+    expect(cuentaInput).toHaveAttribute('readonly');
+    expect(cuentaInput).toHaveValue('4229215075268914');
+    await user.type(cuentaInput, '1111');
+    expect(cuentaInput).toHaveValue('4229215075268914');
+
+    const destinoInput = screen.getByLabelText(/Referencia de pago del servicio/i);
+    await user.clear(destinoInput);
+    await user.type(destinoInput, '12');
     await user.click(screen.getByRole('button', { name: /Continuar a Confirmación/i }));
     expect(
-      await screen.findByText('La cuenta bancaria de cargo debe tener exactamente 16 dígitos numéricos.'),
+      await screen.findByText(
+        'La referencia debe contener de 4 a 40 caracteres alfanuméricos o guión sin espacios.',
+      ),
     ).toBeInTheDocument();
   });
 });
