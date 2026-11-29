@@ -62,7 +62,15 @@ export function ExecutiveClientEditModal({
   const envioEnCursoRef = useRef(false);
 
   useEffect(() => {
-    setForm(cliente);
+    if (cliente) {
+      const sexoUpper = cliente.sexo.trim().toUpperCase();
+      setForm({
+        ...cliente,
+        sexo: sexoUpper === 'FEMENINO' ? 'FEMENINO' : 'MASCULINO',
+      });
+    } else {
+      setForm(null);
+    }
     setIntentoEnvio(false);
     setErrorMensaje(null);
   }, [cliente, abierto]);
@@ -125,9 +133,7 @@ export function ExecutiveClientEditModal({
     }
 
     if (!tieneCambiosClienteBase(form, cliente)) {
-      setErrorMensaje(
-        'No realizaste modificaciones en el expediente del cliente; no se envió ninguna petición innecesaria.',
-      );
+      setErrorMensaje('No realizaste ningún cambio en el expediente del cliente.');
       return;
     }
 
@@ -391,20 +397,21 @@ export function ExecutiveClientEditModal({
                   <label htmlFor="ej-edit-sexo" className="block text-xs font-semibold text-slate-700 mb-1">
                     Sexo *
                   </label>
-                  <input
+                  <select
                     id="ej-edit-sexo"
-                    type="text"
-                    maxLength={20}
-                    value={form.sexo}
-                    onChange={(e) => actualizarCampo('sexo', sanitizarSoloLetras(e.target.value, 20))}
+                    value={form.sexo === 'FEMENINO' ? 'FEMENINO' : 'MASCULINO'}
+                    onChange={(e) => actualizarCampo('sexo', e.target.value)}
                     className={claseInput(tieneErrorVisual('sexo', form.sexo))}
-                  />
+                  >
+                    <option value="MASCULINO">MASCULINO</option>
+                    <option value="FEMENINO">FEMENINO</option>
+                  </select>
                   <FieldLiveStatus
                     valor={form.sexo}
                     error={erroresEnVivo.sexo}
                     mostrarErrorVacio={intentoEnvio}
-                    ayudaPendiente="solo letras"
-                    ayudaValido="Válido"
+                    ayudaPendiente="selecciona sexo"
+                    ayudaValido="Seleccionado"
                   />
                 </div>
                 <div>

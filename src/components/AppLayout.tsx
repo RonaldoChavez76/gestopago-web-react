@@ -3,6 +3,8 @@ import { NavLink, Outlet } from 'react-router-dom';
 import {
   BriefcaseBusiness,
   CheckCircle2,
+  Eye,
+  EyeOff,
   Globe,
   LogOut,
   Monitor,
@@ -43,7 +45,14 @@ export function formatearMonedaMxn(monto?: number): string {
 }
 
 export function AppLayout() {
-  const { sesionActual, cargando, verificarVigenciaSesion, cerrarSesion } = useSession();
+  const {
+    sesionActual,
+    cargando,
+    saldoOculto,
+    alternarSaldoOculto,
+    verificarVigenciaSesion,
+    cerrarSesion,
+  } = useSession();
   const [modalLogoutAbierto, setModalLogoutAbierto] = useState(false);
   const [verificando, setVerificando] = useState(false);
   const [avisoVigencia, setAvisoVigencia] = useState<string | null>(null);
@@ -119,9 +128,19 @@ export function AppLayout() {
 
         <div className="p-4 border-t border-borde space-y-3">
           <div className="rounded-xl bg-fondo p-3 border border-borde">
-            <p className="text-xs text-slate-500">Saldo disponible</p>
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-xs text-slate-500">Saldo disponible</p>
+              <button
+                type="button"
+                aria-label={saldoOculto ? 'Mostrar saldo lateral' : 'Ocultar saldo lateral'}
+                onClick={alternarSaldoOculto}
+                className="inline-flex items-center justify-center rounded-md p-1 text-slate-500 hover:bg-slate-200/70 hover:text-slate-700 cursor-pointer"
+              >
+                {saldoOculto ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
+              </button>
+            </div>
             <p className="text-base font-bold text-primario-oscuro mt-0.5">
-              {formatearMonedaMxn(sesionActual.saldoCuenta)}
+              {saldoOculto ? '$ •••••• MXN' : formatearMonedaMxn(sesionActual.saldoCuenta)}
             </p>
             <p className="text-xs text-slate-500 mt-1 truncate">
               {sesionActual.nombreCliente ?? sesionActual.correo}

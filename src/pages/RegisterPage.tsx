@@ -383,7 +383,6 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                 >
                   <option value="MASCULINO">MASCULINO</option>
                   <option value="FEMENINO">FEMENINO</option>
-                  <option value="OTRO">OTRO</option>
                 </select>
                 <FieldLiveStatus
                   valor={form.sexo}

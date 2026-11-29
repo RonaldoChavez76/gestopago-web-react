@@ -118,8 +118,13 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
         return;
       }
       const datos = await service.consultarPerfil(clienteId);
-      setPerfil(datos);
-      setPerfilOriginal(datos);
+      const sexoUpper = datos.sexo.trim().toUpperCase();
+      const datosNormalizados: ClientePerfil = {
+        ...datos,
+        sexo: sexoUpper === 'FEMENINO' ? 'FEMENINO' : 'MASCULINO',
+      };
+      setPerfil(datosNormalizados);
+      setPerfilOriginal(datosNormalizados);
       setIntentoGuardarPerfil(false);
     } catch (error) {
       if (error instanceof ApiException && error.statusCode === 401) {
@@ -180,9 +185,7 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
     }
 
     if (perfilOriginal && !tieneCambiosClienteBase(perfil, perfilOriginal)) {
-      setErrorPerfil(
-        'No realizaste modificaciones respecto a tus datos actuales; no se envió ninguna petición innecesaria.',
-      );
+      setErrorPerfil('No realizaste ningún cambio en tus datos actuales.');
       return;
     }
 
@@ -585,20 +588,21 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
             <label htmlFor="perfil-sexo" className="block text-xs font-semibold text-slate-700 mb-1">
               Sexo *
             </label>
-            <input
+            <select
               id="perfil-sexo"
-              type="text"
-              maxLength={20}
-              value={perfil.sexo}
-              onChange={(e) => actualizarCampo('sexo', sanitizarSoloLetras(e.target.value, 20))}
+              value={perfil.sexo === 'FEMENINO' ? 'FEMENINO' : 'MASCULINO'}
+              onChange={(e) => actualizarCampo('sexo', e.target.value)}
               className={claseInput(tieneErrorVisual('sexo', perfil.sexo))}
-            />
+            >
+              <option value="MASCULINO">MASCULINO</option>
+              <option value="FEMENINO">FEMENINO</option>
+            </select>
             <FieldLiveStatus
               valor={perfil.sexo}
               error={erroresEnVivo.sexo}
               mostrarErrorVacio={intentoGuardarPerfil}
-              ayudaPendiente="solo letras"
-              ayudaValido="Válido"
+              ayudaPendiente="selecciona sexo"
+              ayudaValido="Seleccionado"
             />
           </div>
 

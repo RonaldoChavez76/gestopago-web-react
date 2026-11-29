@@ -298,11 +298,16 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
     );
 
     expect(await screen.findByText('Mi Perfil y Administración de Cuenta')).toBeInTheDocument();
+    const sexoSelect = screen.getByLabelText(/Sexo \*/i) as HTMLSelectElement;
+    expect(sexoSelect.tagName).toBe('SELECT');
+    expect(Array.from(sexoSelect.options).map((o) => o.value)).toEqual(['MASCULINO', 'FEMENINO']);
+
     await user.click(screen.getByRole('button', { name: /Guardar Cambios de Perfil/i }));
 
     expect(
-      await screen.findByText(/No realizaste modificaciones respecto a tus datos actuales/i),
+      await screen.findByText('No realizaste ningún cambio en tus datos actuales.'),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/petición innecesaria/i)).not.toBeInTheDocument();
     expect(putActualizarCount).toBe(0);
     unmount();
 
@@ -331,4 +336,53 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
       await screen.findByText(/El expediente del usuario #22 ya está cargado en pantalla/i),
     ).toBeInTheDocument();
   }, 15000);
+
+  it('sincroniza ocultar saldo entre tarjeta y panel lateral y bloquea Generar OTP con saldo insuficiente', async () => {
+    const user = userEvent.setup();
+    const storage = new SessionStorageService();
+    storage.guardarSesion({ ...crearSesionActiva('CLIENTE'), saldoCuenta: 0 });
+    const fetchMock = vi.fn<typeof fetch>();
+    const apiClient = new ApiClient({ sessionStorage: storage, fetchFn: fetchMock });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/']}>
+        <SessionProvider storageOverride={storage} apiClientOverride={apiClient} enableAutoSync={false}>
+          <AppRoutes />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(screen.getAllByText('$0.00 MXN')).toHaveLength(2);
+    await user.click(screen.getByRole('button', { name: 'Ocultar saldo' }));
+    expect(screen.getAllByText('$ •••••• MXN')).toHaveLength(2);
+    expect(screen.queryByText('$0.00 MXN')).not.toBeInTheDocument();
+    unmount();
+
+    const prodAtt = parseCatalogProduct({
+      idProducto: 577,
+      name: 'Recarga $10',
+      price: 10,
+      active: true,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/comprar']}>
+        <SessionProvider storageOverride={storage} apiClientOverride={apiClient} enableAutoSync={false}>
+          <Routes>
+            <Route path="/comprar" element={<PurchasePage productoOverride={prodAtt} />} />
+          </Routes>
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    expect(
+      screen.getByText(/Saldo insuficiente para esta compra; no es posible solicitar el código OTP/i),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Generar OTP/i }));
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText(/No cuentas con saldo suficiente \(\$0\.00 MXN disponibles\)/i),
+    ).toBeInTheDocument();
+  });
 });
