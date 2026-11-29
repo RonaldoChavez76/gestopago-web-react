@@ -9,6 +9,7 @@ import {
   Mail,
   RefreshCw,
   ShieldCheck,
+  Smartphone,
   Timer,
 } from 'lucide-react';
 import {
@@ -17,6 +18,7 @@ import {
 } from '../components/FormValidationFeedback';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
+import type { Metodo2FA } from '../models/auth';
 import { sanitizarSoloDigitos } from '../models/cliente';
 
 function formatearTiempo(totalSegundos: number): string {
@@ -39,6 +41,11 @@ export function TwoFactorPage() {
   } = useSession();
 
   const [codigoOtpInput, setCodigoOtpInput] = useState('');
+  const [metodoActivo, setMetodoActivo] = useState<Metodo2FA>(
+    () =>
+      retoPendiente?.challenge.metodoRecomendado ??
+      (retoPendiente?.challenge.totpHabilitado ? 'TOTP' : 'EMAIL'),
+  );
   const [segundosRestantes, setSegundosRestantes] = useState(
     () => retoPendiente?.challenge.expiraEnSegundos ?? 300,
   );
@@ -49,18 +56,22 @@ export function TwoFactorPage() {
   useEffect(() => {
     if (retoPendiente) {
       setSegundosRestantes(retoPendiente.challenge.expiraEnSegundos);
+      setMetodoActivo(
+        retoPendiente.challenge.metodoRecomendado ??
+          (retoPendiente.challenge.totpHabilitado ? 'TOTP' : 'EMAIL'),
+      );
     }
   }, [retoPendiente]);
 
   useEffect(() => {
-    if (!retoPendiente || segundosRestantes <= 0) {
+    if (!retoPendiente || metodoActivo !== 'EMAIL' || segundosRestantes <= 0) {
       return;
     }
     const timer = window.setInterval(() => {
       setSegundosRestantes((prev) => (prev > 0 ? prev - 1 : 0));
     }, 1000);
     return () => window.clearInterval(timer);
-  }, [retoPendiente, segundosRestantes]);
+  }, [retoPendiente, metodoActivo, segundosRestantes]);
 
   if (estaAutenticado) {
     return <Navigate to="/" replace />;
@@ -71,6 +82,10 @@ export function TwoFactorPage() {
   }
 
   const { challenge } = retoPendiente;
+  const soportaTotp =
+    Boolean(challenge.totpHabilitado) ||
+    Boolean(challenge.metodosDisponibles?.includes('TOTP'));
+  const correoYaSolicitado = Boolean(challenge.correoEnviado) || Boolean(challenge.codigoOtp);
   const codigoLimpio = codigoOtpInput.trim();
   const errorOtpEnVivo =
     codigoLimpio.length === 0
@@ -88,7 +103,15 @@ export function TwoFactorPage() {
     }
   };
 
-  const manejarReenviar = async () => {
+  const cambiarMetodo = (nuevoMetodo: Metodo2FA) => {
+    if (nuevoMetodo === metodoActivo) return;
+    setMetodoActivo(nuevoMetodo);
+    setCodigoOtpInput('');
+    setErrorMensaje(null);
+    setAvisoReenvio(null);
+  };
+
+  const manejarSolicitarPorCorreo = async () => {
     if (cargando || operacionEnCursoRef.current) {
       return;
     }
@@ -96,8 +119,9 @@ export function TwoFactorPage() {
     setErrorMensaje(null);
     setAvisoReenvio(null);
     try {
-      const nuevo = await reenviarCodigo2FA();
+      const nuevo = await reenviarCodigo2FA('EMAIL');
       setSegundosRestantes(nuevo.expiraEnSegundos);
+      setMetodoActivo('EMAIL');
       setAvisoReenvio(
         nuevo.correoEnviado
           ? `Nuevo código OTP enviado a ${nuevo.correoDestinoEnmascarado ?? nuevo.correo}.`
@@ -119,7 +143,11 @@ export function TwoFactorPage() {
     if (cargando || operacionEnCursoRef.current) {
       return;
     }
-    if (segundosRestantes <= 0) {
+    if (metodoActivo === 'EMAIL' && !correoYaSolicitado) {
+      setErrorMensaje('Primero solicita el envío de tu código OTP al correo electrónico.');
+      return;
+    }
+    if (metodoActivo === 'EMAIL' && segundosRestantes <= 0) {
       setErrorMensaje('El código OTP expiró. Solicita un nuevo código antes de continuar.');
       return;
     }
@@ -137,7 +165,7 @@ export function TwoFactorPage() {
     setAvisoReenvio(null);
 
     try {
-      await completarLoginCon2FA(codigoLimpio);
+      await completarLoginCon2FA(codigoLimpio, metodoActivo);
       navigate('/', { replace: true });
     } catch (error) {
       setErrorMensaje(
@@ -163,14 +191,74 @@ export function TwoFactorPage() {
             <ShieldCheck className="w-7 h-7" />
           </div>
           <h1 className="text-xl font-bold text-slate-900">Verificación de Doble Factor (2FA)</h1>
-          <p className="text-sm font-semibold text-primario mt-1">Código de Seguridad (OTP)</p>
+          <p className="text-sm font-semibold text-primario mt-1">
+            {metodoActivo === 'TOTP' ? 'Google Authenticator (TOTP)' : 'Código de Seguridad (OTP)'}
+          </p>
           <p className="text-sm text-slate-600 mt-2">
-            Ingresa el código temporal de 6 dígitos validado por el servidor para activar tu sesión
-            única en <span className="font-semibold text-slate-900">{challenge.plataforma}</span>.
+            {metodoActivo === 'TOTP'
+              ? `Ingresa el código temporal de 6 dígitos de tu app Google Authenticator para activar tu sesión única en ${challenge.plataforma}.`
+              : `Ingresa el código temporal de 6 dígitos validado por el servidor para activar tu sesión única en ${challenge.plataforma}.`}
           </p>
         </div>
 
-        {challenge.correoEnviado && (
+        {soportaTotp && (
+          <div className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-1">
+            <button
+              type="button"
+              onClick={() => cambiarMetodo('TOTP')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                metodoActivo === 'TOTP'
+                  ? 'bg-white text-primario shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Smartphone className="w-3.5 h-3.5" />
+              <span>Google Authenticator</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => cambiarMetodo('EMAIL')}
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors cursor-pointer ${
+                metodoActivo === 'EMAIL'
+                  ? 'bg-white text-primario shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              <Mail className="w-3.5 h-3.5" />
+              <span>Código por correo</span>
+            </button>
+          </div>
+        )}
+
+        {metodoActivo === 'TOTP' && (
+          <div className="mt-5 rounded-xl border border-primario/25 bg-primario-suave/50 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-slate-800">
+            <Smartphone className="w-4 h-4 text-primario shrink-0 mt-0.5" />
+            <span>
+              Abre <strong>Google Authenticator</strong> en tu teléfono y escribe el código de 6
+              dígitos de <strong>GestoPago Digital</strong> (se renueva cada 30 segundos).
+            </span>
+          </div>
+        )}
+
+        {metodoActivo === 'EMAIL' && !correoYaSolicitado && (
+          <div className="mt-5 rounded-xl border border-borde bg-slate-50 p-4 text-center space-y-3">
+            <p className="text-xs sm:text-sm text-slate-700">
+              Si no tienes acceso a Google Authenticator en este momento, envía un código temporal
+              a tu correo registrado.
+            </p>
+            <button
+              type="button"
+              disabled={cargando}
+              onClick={() => void manejarSolicitarPorCorreo()}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primario px-4 py-2.5 text-xs sm:text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-60 cursor-pointer"
+            >
+              <Mail className="w-4 h-4" />
+              <span>{cargando ? 'Enviando código...' : 'Enviar código al correo'}</span>
+            </button>
+          </div>
+        )}
+
+        {metodoActivo === 'EMAIL' && challenge.correoEnviado && (
           <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 flex items-start gap-2.5 text-xs sm:text-sm text-emerald-900">
             <Mail className="w-4 h-4 text-emerald-700 shrink-0 mt-0.5" />
             <span>
@@ -181,7 +269,7 @@ export function TwoFactorPage() {
           </div>
         )}
 
-        {challenge.codigoOtp && (
+        {metodoActivo === 'EMAIL' && challenge.codigoOtp && (
           <div className="mt-5 rounded-xl border border-primario/25 bg-primario-suave/50 p-4 text-center">
             <div className="flex items-center justify-center gap-1.5 text-xs font-medium text-slate-700">
               <KeyRound className="w-3.5 h-3.5 text-primario" />
@@ -203,16 +291,18 @@ export function TwoFactorPage() {
           </div>
         )}
 
-        <div className="mt-5 flex items-center justify-center gap-2 text-sm font-semibold">
-          <Timer
-            className={`w-4 h-4 ${segundosRestantes > 60 ? 'text-primario' : 'text-red-600'}`}
-          />
-          <span className={segundosRestantes > 60 ? 'text-primario' : 'text-red-600'}>
-            {segundosRestantes > 0
-              ? `Expira en ${formatearTiempo(segundosRestantes)}`
-              : 'El código ha expirado. Solicita uno nuevo.'}
-          </span>
-        </div>
+        {metodoActivo === 'EMAIL' && correoYaSolicitado && (
+          <div className="mt-5 flex items-center justify-center gap-2 text-sm font-semibold">
+            <Timer
+              className={`w-4 h-4 ${segundosRestantes > 60 ? 'text-primario' : 'text-red-600'}`}
+            />
+            <span className={segundosRestantes > 60 ? 'text-primario' : 'text-red-600'}>
+              {segundosRestantes > 0
+                ? `Expira en ${formatearTiempo(segundosRestantes)}`
+                : 'El código ha expirado. Solicita uno nuevo.'}
+            </span>
+          </div>
+        )}
 
         <form noValidate onSubmit={(e) => void manejarSubmit(e)} className="mt-5 space-y-4">
           <div>
@@ -245,8 +335,13 @@ export function TwoFactorPage() {
           </div>
 
           <FormValidationSummaryBar
-            totalPendientes={errorOtpEnVivo || segundosRestantes <= 0 ? 1 : 0}
-            textoListo="Código OTP completo para verificar tu acceso."
+            totalPendientes={
+              errorOtpEnVivo ||
+              (metodoActivo === 'EMAIL' && (!correoYaSolicitado || segundosRestantes <= 0))
+                ? 1
+                : 0
+            }
+            textoListo="Código de 6 dígitos completo para verificar tu acceso."
           />
 
           {avisoReenvio && (
@@ -271,7 +366,10 @@ export function TwoFactorPage() {
 
           <button
             type="submit"
-            disabled={cargando || segundosRestantes <= 0}
+            disabled={
+              cargando ||
+              (metodoActivo === 'EMAIL' && (!correoYaSolicitado || segundosRestantes <= 0))
+            }
             className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-primario px-4 py-3.5 text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-60 transition-colors cursor-pointer"
           >
             <CheckCircle2 className="w-4 h-4" />
@@ -279,15 +377,17 @@ export function TwoFactorPage() {
           </button>
 
           <div className="flex flex-col gap-2 pt-1">
-            <button
-              type="button"
-              disabled={cargando}
-              onClick={() => void manejarReenviar()}
-              className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-primario hover:bg-primario-suave/50 disabled:opacity-60 cursor-pointer"
-            >
-              <RefreshCw className="w-4 h-4" />
-              <span>Solicitar un nuevo código OTP</span>
-            </button>
+            {metodoActivo === 'EMAIL' && correoYaSolicitado && (
+              <button
+                type="button"
+                disabled={cargando}
+                onClick={() => void manejarSolicitarPorCorreo()}
+                className="w-full inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-primario hover:bg-primario-suave/50 disabled:opacity-60 cursor-pointer"
+              >
+                <RefreshCw className="w-4 h-4" />
+                <span>Solicitar un nuevo código OTP</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={cargando}

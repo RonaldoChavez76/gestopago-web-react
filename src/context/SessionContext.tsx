@@ -10,7 +10,7 @@ import {
 } from 'react';
 import { ApiClient, ApiException } from '../core/network/apiClient';
 import { SessionStorageService } from '../core/storage/sessionStorageService';
-import type { Login2faChallenge, UserSession } from '../models/auth';
+import type { Login2faChallenge, Metodo2FA, UserSession } from '../models/auth';
 import { AuthService } from '../services/authService';
 
 export interface PendingTwoFactorChallenge {
@@ -34,9 +34,10 @@ export interface SessionContextValue {
     correo: string;
     password: string;
     forzarCierreSesion?: boolean;
+    metodoPreferido?: Metodo2FA;
   }) => Promise<Login2faChallenge>;
-  completarLoginCon2FA: (codigo2FA: string) => Promise<UserSession>;
-  reenviarCodigo2FA: () => Promise<Login2faChallenge>;
+  completarLoginCon2FA: (codigo2FA: string, metodo2FA?: Metodo2FA) => Promise<UserSession>;
+  reenviarCodigo2FA: (metodoPreferido?: Metodo2FA) => Promise<Login2faChallenge>;
   cancelarReto2FA: () => void;
   verificarVigenciaSesion: () => Promise<boolean>;
   actualizarSaldoLocal: (nuevoSaldo?: number) => void;
@@ -161,10 +162,12 @@ export function SessionProvider({
       correo,
       password,
       forzarCierreSesion = false,
+      metodoPreferido,
     }: {
       correo: string;
       password: string;
       forzarCierreSesion?: boolean;
+      metodoPreferido?: Metodo2FA;
     }): Promise<Login2faChallenge> => {
       setCargando(true);
       setMensajeAlertaSesion(null);
@@ -173,6 +176,7 @@ export function SessionProvider({
           correo,
           password,
           forzarCierreSesion,
+          metodoPreferido,
         });
         setRetoPendiente({
           challenge,
@@ -189,7 +193,7 @@ export function SessionProvider({
   );
 
   const completarLoginCon2FA = useCallback(
-    async (codigo2FA: string): Promise<UserSession> => {
+    async (codigo2FA: string, metodo2FA?: Metodo2FA): Promise<UserSession> => {
       if (!retoPendiente) {
         throw new Error('No hay una solicitud 2FA activa. Inicia sesión nuevamente.');
       }
@@ -200,6 +204,7 @@ export function SessionProvider({
           password: retoPendiente.password,
           codigo2FA,
           forzarCierreSesion: retoPendiente.forzarCierreSesion,
+          metodo2FA,
         });
         storage.guardarSesion(sesion);
         setSesionActual(sesion);
@@ -212,28 +217,32 @@ export function SessionProvider({
     [authService, retoPendiente, storage],
   );
 
-  const reenviarCodigo2FA = useCallback(async (): Promise<Login2faChallenge> => {
-    if (!retoPendiente) {
-      throw new Error('No hay una sesión pendiente por verificar.');
-    }
-    setCargando(true);
-    try {
-      const nuevoReto = await authService.solicitarReto2FA({
-        correo: retoPendiente.correo,
-        password: retoPendiente.password,
-        forzarCierreSesion: true,
-      });
-      setRetoPendiente({
-        challenge: nuevoReto,
-        correo: retoPendiente.correo,
-        password: retoPendiente.password,
-        forzarCierreSesion: true,
-      });
-      return nuevoReto;
-    } finally {
-      setCargando(false);
-    }
-  }, [authService, retoPendiente]);
+  const reenviarCodigo2FA = useCallback(
+    async (metodoPreferido?: Metodo2FA): Promise<Login2faChallenge> => {
+      if (!retoPendiente) {
+        throw new Error('No hay una sesión pendiente por verificar.');
+      }
+      setCargando(true);
+      try {
+        const nuevoReto = await authService.solicitarReto2FA({
+          correo: retoPendiente.correo,
+          password: retoPendiente.password,
+          forzarCierreSesion: true,
+          metodoPreferido,
+        });
+        setRetoPendiente({
+          challenge: nuevoReto,
+          correo: retoPendiente.correo,
+          password: retoPendiente.password,
+          forzarCierreSesion: true,
+        });
+        return nuevoReto;
+      } finally {
+        setCargando(false);
+      }
+    },
+    [authService, retoPendiente],
+  );
 
   const cancelarReto2FA = useCallback(() => {
     setRetoPendiente(null);
