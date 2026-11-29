@@ -1,5 +1,9 @@
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, MapPin, Save, User, X } from 'lucide-react';
+import {
+  FieldLiveStatus,
+  FormValidationSummaryBar,
+} from './FormValidationFeedback';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import {
@@ -15,6 +19,7 @@ import {
   sanitizarSoloLetras,
   sanitizarTextoEmpresa,
   sanitizarTextoOcupacion,
+  tieneCambiosClienteBase,
   validarCamposClienteBase,
 } from '../models/cliente';
 import { ClienteService } from '../services/clienteService';
@@ -52,34 +57,36 @@ export function ExecutiveClientEditModal({
 
   const [form, setForm] = useState<ClientePerfil | null>(cliente);
   const [guardando, setGuardando] = useState(false);
-  const [erroresCampos, setErroresCampos] = useState<Record<string, string>>({});
+  const [intentoEnvio, setIntentoEnvio] = useState(false);
   const [errorMensaje, setErrorMensaje] = useState<string | null>(null);
+  const envioEnCursoRef = useRef(false);
 
   useEffect(() => {
     setForm(cliente);
-    setErroresCampos({});
+    setIntentoEnvio(false);
     setErrorMensaje(null);
   }, [cliente, abierto]);
+
+  const erroresEnVivo = useMemo(
+    () => (form ? validarCamposClienteBase(form) : {}),
+    [form],
+  );
+  const totalPendientes = Object.keys(erroresEnVivo).length;
+  const hayCambios = useMemo(
+    () => (form && cliente ? tieneCambiosClienteBase(form, cliente) : false),
+    [form, cliente],
+  );
 
   if (!abierto) {
     return null;
   }
-
-  const limpiarErrorCampo = (clave: string) => {
-    setErroresCampos((prev) => {
-      if (!prev[clave]) return prev;
-      const copia = { ...prev };
-      delete copia[clave];
-      return copia;
-    });
-  };
 
   const actualizarCampo = <K extends keyof Omit<ClientePerfil, 'domicilio' | 'id' | 'activo' | 'curp' | 'rfc'>>(
     campo: K,
     valor: ClientePerfil[K],
   ) => {
     setForm((prev) => (prev ? { ...prev, [campo]: valor } : prev));
-    limpiarErrorCampo(String(campo));
+    if (errorMensaje) setErrorMensaje(null);
   };
 
   const actualizarDomicilio = <K extends keyof DomicilioPerfil>(
@@ -94,28 +101,37 @@ export function ExecutiveClientEditModal({
           }
         : prev,
     );
-    limpiarErrorCampo(`domicilio.${String(campo)}`);
+    if (errorMensaje) setErrorMensaje(null);
   };
 
-  const renderError = (clave: string) => {
-    const msg = erroresCampos[clave];
-    if (!msg) return null;
-    return <p className="text-[11px] font-medium text-red-600 mt-1">{msg}</p>;
+  const tieneErrorVisual = (clave: string, valor: string): boolean => {
+    const err = erroresEnVivo[clave];
+    if (!err) return false;
+    return valor.trim().length > 0 || intentoEnvio;
   };
 
   const manejarGuardar = async (event: FormEvent) => {
     event.preventDefault();
-    if (!form) return;
+    if (!form || !cliente || guardando || envioEnCursoRef.current) return;
 
+    setIntentoEnvio(true);
     const errores = validarCamposClienteBase(form);
-    const primerError = Object.values(errores)[0];
-    if (primerError) {
-      setErroresCampos(errores);
-      setErrorMensaje(primerError);
+    const listaErrores = Object.values(errores);
+    if (listaErrores.length > 0) {
+      setErrorMensaje(
+        `Corrige los ${listaErrores.length} campos con observaciones antes de guardar el expediente.`,
+      );
       return;
     }
 
-    setErroresCampos({});
+    if (!tieneCambiosClienteBase(form, cliente)) {
+      setErrorMensaje(
+        'No realizaste modificaciones en el expediente del cliente; no se envió ninguna petición innecesaria.',
+      );
+      return;
+    }
+
+    envioEnCursoRef.current = true;
     setGuardando(true);
     setErrorMensaje(null);
     try {
@@ -129,6 +145,7 @@ export function ExecutiveClientEditModal({
       );
     } finally {
       setGuardando(false);
+      envioEnCursoRef.current = false;
     }
   };
 
@@ -207,9 +224,15 @@ export function ExecutiveClientEditModal({
                     maxLength={50}
                     value={form.primerNombre}
                     onChange={(e) => actualizarCampo('primerNombre', sanitizarSoloLetras(e.target.value, 50))}
-                    className={claseInput(Boolean(erroresCampos.primerNombre))}
+                    className={claseInput(tieneErrorVisual('primerNombre', form.primerNombre))}
                   />
-                  {renderError('primerNombre')}
+                  <FieldLiveStatus
+                    valor={form.primerNombre}
+                    error={erroresEnVivo.primerNombre}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 50 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-segundo-nombre" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -221,9 +244,15 @@ export function ExecutiveClientEditModal({
                     maxLength={50}
                     value={form.segundoNombre}
                     onChange={(e) => actualizarCampo('segundoNombre', sanitizarSoloLetras(e.target.value, 50))}
-                    className={claseInput(Boolean(erroresCampos.segundoNombre))}
+                    className={claseInput(tieneErrorVisual('segundoNombre', form.segundoNombre))}
                   />
-                  {renderError('segundoNombre')}
+                  <FieldLiveStatus
+                    valor={form.segundoNombre}
+                    error={erroresEnVivo.segundoNombre}
+                    requerido={false}
+                    ayudaPendiente="3 a 50 letras si aplica"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-apellido-paterno" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -238,9 +267,15 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarCampo('apellidoPaterno', sanitizarSoloLetras(e.target.value, 50))
                     }
-                    className={claseInput(Boolean(erroresCampos.apellidoPaterno))}
+                    className={claseInput(tieneErrorVisual('apellidoPaterno', form.apellidoPaterno))}
                   />
-                  {renderError('apellidoPaterno')}
+                  <FieldLiveStatus
+                    valor={form.apellidoPaterno}
+                    error={erroresEnVivo.apellidoPaterno}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 50 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-apellido-materno" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -255,9 +290,15 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarCampo('apellidoMaterno', sanitizarSoloLetras(e.target.value, 50))
                     }
-                    className={claseInput(Boolean(erroresCampos.apellidoMaterno))}
+                    className={claseInput(tieneErrorVisual('apellidoMaterno', form.apellidoMaterno))}
                   />
-                  {renderError('apellidoMaterno')}
+                  <FieldLiveStatus
+                    valor={form.apellidoMaterno}
+                    error={erroresEnVivo.apellidoMaterno}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 50 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-correo" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -270,9 +311,15 @@ export function ExecutiveClientEditModal({
                     maxLength={100}
                     value={form.correo}
                     onChange={(e) => actualizarCampo('correo', sanitizarSinEspacios(e.target.value, 100))}
-                    className={claseInput(Boolean(erroresCampos.correo))}
+                    className={claseInput(tieneErrorVisual('correo', form.correo))}
                   />
-                  {renderError('correo')}
+                  <FieldLiveStatus
+                    valor={form.correo}
+                    error={erroresEnVivo.correo}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="correo válido sin espacios"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-telefono" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -288,9 +335,15 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarCampo('telefonoMovil', sanitizarSoloDigitos(e.target.value, 10))
                     }
-                    className={claseInput(Boolean(erroresCampos.telefonoMovil))}
+                    className={claseInput(tieneErrorVisual('telefonoMovil', form.telefonoMovil))}
                   />
-                  {renderError('telefonoMovil')}
+                  <FieldLiveStatus
+                    valor={form.telefonoMovil}
+                    error={erroresEnVivo.telefonoMovil}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="10 dígitos numéricos"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-telefono-alt" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -305,9 +358,15 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarCampo('telefonoAlternativo', sanitizarSoloDigitos(e.target.value, 10))
                     }
-                    className={claseInput(Boolean(erroresCampos.telefonoAlternativo))}
+                    className={claseInput(tieneErrorVisual('telefonoAlternativo', form.telefonoAlternativo))}
                   />
-                  {renderError('telefonoAlternativo')}
+                  <FieldLiveStatus
+                    valor={form.telefonoAlternativo}
+                    error={erroresEnVivo.telefonoAlternativo}
+                    requerido={false}
+                    ayudaPendiente="10 dígitos distintos al móvil"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-nacimiento" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -318,9 +377,15 @@ export function ExecutiveClientEditModal({
                     type="date"
                     value={form.fechaNacimiento}
                     onChange={(e) => actualizarCampo('fechaNacimiento', e.target.value)}
-                    className={claseInput(Boolean(erroresCampos.fechaNacimiento))}
+                    className={claseInput(tieneErrorVisual('fechaNacimiento', form.fechaNacimiento))}
                   />
-                  {renderError('fechaNacimiento')}
+                  <FieldLiveStatus
+                    valor={form.fechaNacimiento}
+                    error={erroresEnVivo.fechaNacimiento}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="edad 18 a 120 años"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-sexo" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -332,9 +397,15 @@ export function ExecutiveClientEditModal({
                     maxLength={20}
                     value={form.sexo}
                     onChange={(e) => actualizarCampo('sexo', sanitizarSoloLetras(e.target.value, 20))}
-                    className={claseInput(Boolean(erroresCampos.sexo))}
+                    className={claseInput(tieneErrorVisual('sexo', form.sexo))}
                   />
-                  {renderError('sexo')}
+                  <FieldLiveStatus
+                    valor={form.sexo}
+                    error={erroresEnVivo.sexo}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="solo letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-nacionalidad" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -347,9 +418,15 @@ export function ExecutiveClientEditModal({
                     maxLength={40}
                     value={form.nacionalidad}
                     onChange={(e) => actualizarCampo('nacionalidad', sanitizarSoloLetras(e.target.value, 40))}
-                    className={claseInput(Boolean(erroresCampos.nacionalidad))}
+                    className={claseInput(tieneErrorVisual('nacionalidad', form.nacionalidad))}
                   />
-                  {renderError('nacionalidad')}
+                  <FieldLiveStatus
+                    valor={form.nacionalidad}
+                    error={erroresEnVivo.nacionalidad}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 40 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-estado-civil" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -362,9 +439,15 @@ export function ExecutiveClientEditModal({
                     maxLength={30}
                     value={form.estadoCivil}
                     onChange={(e) => actualizarCampo('estadoCivil', sanitizarSoloLetras(e.target.value, 30))}
-                    className={claseInput(Boolean(erroresCampos.estadoCivil))}
+                    className={claseInput(tieneErrorVisual('estadoCivil', form.estadoCivil))}
                   />
-                  {renderError('estadoCivil')}
+                  <FieldLiveStatus
+                    valor={form.estadoCivil}
+                    error={erroresEnVivo.estadoCivil}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 30 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-ocupacion" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -377,9 +460,15 @@ export function ExecutiveClientEditModal({
                     maxLength={80}
                     value={form.ocupacion}
                     onChange={(e) => actualizarCampo('ocupacion', sanitizarTextoOcupacion(e.target.value))}
-                    className={claseInput(Boolean(erroresCampos.ocupacion))}
+                    className={claseInput(tieneErrorVisual('ocupacion', form.ocupacion))}
                   />
-                  {renderError('ocupacion')}
+                  <FieldLiveStatus
+                    valor={form.ocupacion}
+                    error={erroresEnVivo.ocupacion}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 80 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-empresa" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -392,9 +481,15 @@ export function ExecutiveClientEditModal({
                     maxLength={100}
                     value={form.empresa}
                     onChange={(e) => actualizarCampo('empresa', sanitizarTextoEmpresa(e.target.value))}
-                    className={claseInput(Boolean(erroresCampos.empresa))}
+                    className={claseInput(tieneErrorVisual('empresa', form.empresa))}
                   />
-                  {renderError('empresa')}
+                  <FieldLiveStatus
+                    valor={form.empresa}
+                    error={erroresEnVivo.empresa}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="2 a 100 caracteres"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-ingreso" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -406,9 +501,15 @@ export function ExecutiveClientEditModal({
                     inputMode="decimal"
                     value={form.ingresoMensual}
                     onChange={(e) => actualizarCampo('ingresoMensual', sanitizarDecimalPositivo(e.target.value))}
-                    className={claseInput(Boolean(erroresCampos.ingresoMensual))}
+                    className={claseInput(tieneErrorVisual('ingresoMensual', form.ingresoMensual))}
                   />
-                  {renderError('ingresoMensual')}
+                  <FieldLiveStatus
+                    valor={form.ingresoMensual}
+                    error={erroresEnVivo.ingresoMensual}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="importe positivo en MXN"
+                    ayudaValido="Válido"
+                  />
                 </div>
               </div>
             </div>
@@ -430,9 +531,17 @@ export function ExecutiveClientEditModal({
                     maxLength={100}
                     value={form.domicilio.calle}
                     onChange={(e) => actualizarDomicilio('calle', sanitizarCalle(e.target.value))}
-                    className={claseInput(Boolean(erroresCampos['domicilio.calle']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.calle', form.domicilio.calle),
+                    )}
                   />
-                  {renderError('domicilio.calle')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.calle}
+                    error={erroresEnVivo['domicilio.calle']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 100 caracteres"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-num-ext" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -447,9 +556,17 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarDomicilio('numeroExterior', sanitizarNumeroDomicilio(e.target.value))
                     }
-                    className={claseInput(Boolean(erroresCampos['domicilio.numeroExterior']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.numeroExterior', form.domicilio.numeroExterior),
+                    )}
                   />
-                  {renderError('domicilio.numeroExterior')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.numeroExterior}
+                    error={erroresEnVivo['domicilio.numeroExterior']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="1 a 20 caracteres sin espacios"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-num-int" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -463,9 +580,17 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarDomicilio('numeroInterior', sanitizarNumeroDomicilio(e.target.value))
                     }
-                    className={claseInput(Boolean(erroresCampos['domicilio.numeroInterior']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.numeroInterior', form.domicilio.numeroInterior),
+                    )}
                   />
-                  {renderError('domicilio.numeroInterior')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.numeroInterior}
+                    error={erroresEnVivo['domicilio.numeroInterior']}
+                    requerido={false}
+                    ayudaPendiente="máx. 20 caracteres sin espacios"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-colonia" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -478,9 +603,17 @@ export function ExecutiveClientEditModal({
                     maxLength={80}
                     value={form.domicilio.colonia}
                     onChange={(e) => actualizarDomicilio('colonia', sanitizarColonia(e.target.value))}
-                    className={claseInput(Boolean(erroresCampos['domicilio.colonia']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.colonia', form.domicilio.colonia),
+                    )}
                   />
-                  {renderError('domicilio.colonia')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.colonia}
+                    error={erroresEnVivo['domicilio.colonia']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 80 caracteres"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-municipio" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -493,9 +626,17 @@ export function ExecutiveClientEditModal({
                     maxLength={80}
                     value={form.domicilio.municipio}
                     onChange={(e) => actualizarDomicilio('municipio', sanitizarLugar(e.target.value, 80))}
-                    className={claseInput(Boolean(erroresCampos['domicilio.municipio']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.municipio', form.domicilio.municipio),
+                    )}
                   />
-                  {renderError('domicilio.municipio')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.municipio}
+                    error={erroresEnVivo['domicilio.municipio']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 80 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-estado" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -508,9 +649,17 @@ export function ExecutiveClientEditModal({
                     maxLength={60}
                     value={form.domicilio.estado}
                     onChange={(e) => actualizarDomicilio('estado', sanitizarLugar(e.target.value, 60))}
-                    className={claseInput(Boolean(erroresCampos['domicilio.estado']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.estado', form.domicilio.estado),
+                    )}
                   />
-                  {renderError('domicilio.estado')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.estado}
+                    error={erroresEnVivo['domicilio.estado']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="2 a 60 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-cp" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -526,9 +675,17 @@ export function ExecutiveClientEditModal({
                     onChange={(e) =>
                       actualizarDomicilio('codigoPostal', sanitizarSoloDigitos(e.target.value, 5))
                     }
-                    className={claseInput(Boolean(erroresCampos['domicilio.codigoPostal']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.codigoPostal', form.domicilio.codigoPostal),
+                    )}
                   />
-                  {renderError('domicilio.codigoPostal')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.codigoPostal}
+                    error={erroresEnVivo['domicilio.codigoPostal']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="5 dígitos exactos"
+                    ayudaValido="Válido"
+                  />
                 </div>
                 <div>
                   <label htmlFor="ej-edit-pais" className="block text-xs font-semibold text-slate-700 mb-1">
@@ -541,12 +698,24 @@ export function ExecutiveClientEditModal({
                     maxLength={50}
                     value={form.domicilio.pais}
                     onChange={(e) => actualizarDomicilio('pais', sanitizarSoloLetras(e.target.value, 50))}
-                    className={claseInput(Boolean(erroresCampos['domicilio.pais']))}
+                    className={claseInput(tieneErrorVisual('domicilio.pais', form.domicilio.pais))}
                   />
-                  {renderError('domicilio.pais')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.pais}
+                    error={erroresEnVivo['domicilio.pais']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 50 letras"
+                    ayudaValido="Válido"
+                  />
                 </div>
               </div>
             </div>
+
+            <FormValidationSummaryBar
+              totalPendientes={totalPendientes}
+              sinCambios={!hayCambios}
+              textoListo="Cambios válidos y listos para actualizar en el servidor."
+            />
 
             <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2.5 pt-3 border-t border-borde">
               <button

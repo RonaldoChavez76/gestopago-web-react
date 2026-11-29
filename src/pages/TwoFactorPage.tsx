@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,6 +11,10 @@ import {
   ShieldCheck,
   Timer,
 } from 'lucide-react';
+import {
+  FieldLiveStatus,
+  FormValidationSummaryBar,
+} from '../components/FormValidationFeedback';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import { sanitizarSoloDigitos } from '../models/cliente';
@@ -40,6 +44,7 @@ export function TwoFactorPage() {
   );
   const [errorMensaje, setErrorMensaje] = useState<string | null>(null);
   const [avisoReenvio, setAvisoReenvio] = useState<string | null>(null);
+  const operacionEnCursoRef = useRef(false);
 
   useEffect(() => {
     if (retoPendiente) {
@@ -66,6 +71,13 @@ export function TwoFactorPage() {
   }
 
   const { challenge } = retoPendiente;
+  const codigoLimpio = codigoOtpInput.trim();
+  const errorOtpEnVivo =
+    codigoLimpio.length === 0
+      ? 'Pendiente de capturar los 6 dígitos.'
+      : !/^[0-9]{6}$/.test(codigoLimpio)
+        ? `Faltan ${6 - codigoLimpio.length} dígitos para completar el código de 6 dígitos.`
+        : null;
 
   const usarCodigoGenerado = () => {
     setCodigoOtpInput(challenge.codigoOtp);
@@ -77,6 +89,10 @@ export function TwoFactorPage() {
   };
 
   const manejarReenviar = async () => {
+    if (cargando || operacionEnCursoRef.current) {
+      return;
+    }
+    operacionEnCursoRef.current = true;
     setErrorMensaje(null);
     setAvisoReenvio(null);
     try {
@@ -93,12 +109,20 @@ export function TwoFactorPage() {
           ? error.message
           : 'No se pudo generar un nuevo código OTP.',
       );
+    } finally {
+      operacionEnCursoRef.current = false;
     }
   };
 
   const manejarSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    const codigoLimpio = codigoOtpInput.trim();
+    if (cargando || operacionEnCursoRef.current) {
+      return;
+    }
+    if (segundosRestantes <= 0) {
+      setErrorMensaje('El código OTP expiró. Solicita un nuevo código antes de continuar.');
+      return;
+    }
     if (codigoLimpio.length === 0) {
       setErrorMensaje('Ingresa el código OTP de 6 dígitos.');
       return;
@@ -108,6 +132,7 @@ export function TwoFactorPage() {
       return;
     }
 
+    operacionEnCursoRef.current = true;
     setErrorMensaje(null);
     setAvisoReenvio(null);
 
@@ -120,6 +145,8 @@ export function TwoFactorPage() {
           ? error.message
           : 'El código de verificación es inválido o expiró.',
       );
+    } finally {
+      operacionEnCursoRef.current = false;
     }
   };
 
@@ -203,10 +230,24 @@ export function TwoFactorPage() {
               maxLength={6}
               placeholder="Ej. 482910"
               value={codigoOtpInput}
-              onChange={(e) => setCodigoOtpInput(sanitizarSoloDigitos(e.target.value, 6))}
+              onChange={(e) => {
+                setCodigoOtpInput(sanitizarSoloDigitos(e.target.value, 6));
+                if (errorMensaje) setErrorMensaje(null);
+              }}
               className="w-full rounded-xl border border-borde bg-white px-4 py-3 text-center text-lg font-bold tracking-[0.35em] text-slate-900 placeholder:text-sm placeholder:font-normal placeholder:tracking-normal placeholder:text-slate-400 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
             />
+            <FieldLiveStatus
+              valor={codigoOtpInput}
+              error={errorOtpEnVivo}
+              ayudaPendiente="6 dígitos numéricos exactos sin espacios"
+              ayudaValido="Código OTP de 6 dígitos listo para validar"
+            />
           </div>
+
+          <FormValidationSummaryBar
+            totalPendientes={errorOtpEnVivo || segundosRestantes <= 0 ? 1 : 0}
+            textoListo="Código OTP completo para verificar tu acceso."
+          />
 
           {avisoReenvio && (
             <div

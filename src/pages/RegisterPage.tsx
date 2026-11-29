@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -11,6 +11,11 @@ import {
   Shield,
   UserPlus,
 } from 'lucide-react';
+import {
+  FieldLiveStatus,
+  FormValidationSummaryBar,
+  PasswordLiveChecklist,
+} from '../components/FormValidationFeedback';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import {
@@ -57,29 +62,24 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
   const [form, setForm] = useState<RegistroClienteForm>(() => crearFormularioRegistroInicial());
   const [mostrarPassword, setMostrarPassword] = useState(false);
   const [cargando, setCargando] = useState(false);
-  const [erroresCampos, setErroresCampos] = useState<Record<string, string>>({});
+  const [intentoEnvio, setIntentoEnvio] = useState(false);
   const [errorMensaje, setErrorMensaje] = useState<string | null>(null);
   const [registroExitoso, setRegistroExitoso] = useState<RegistroClienteResultado | null>(null);
+  const envioEnCursoRef = useRef(false);
+
+  const erroresEnVivo = useMemo(() => validarCamposRegistro(form), [form]);
+  const totalPendientes = Object.keys(erroresEnVivo).length;
 
   if (estaAutenticado) {
     return <Navigate to="/" replace />;
   }
-
-  const limpiarErrorCampo = (clave: string) => {
-    setErroresCampos((prev) => {
-      if (!prev[clave]) return prev;
-      const copia = { ...prev };
-      delete copia[clave];
-      return copia;
-    });
-  };
 
   const actualizarCampo = <K extends keyof RegistroClienteForm>(
     campo: K,
     valor: RegistroClienteForm[K],
   ) => {
     setForm((prev) => ({ ...prev, [campo]: valor }));
-    limpiarErrorCampo(String(campo));
+    if (errorMensaje) setErrorMensaje(null);
   };
 
   const actualizarDomicilio = (
@@ -90,28 +90,33 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
       ...prev,
       domicilio: { ...prev.domicilio, [campo]: valor },
     }));
-    limpiarErrorCampo(`domicilio.${String(campo)}`);
+    if (errorMensaje) setErrorMensaje(null);
   };
 
-  const renderError = (clave: string) => {
-    const msg = erroresCampos[clave];
-    if (!msg) return null;
-    return <p className="text-[11px] font-medium text-red-600 mt-1">{msg}</p>;
+  const tieneErrorVisual = (clave: string, valor: string): boolean => {
+    const err = erroresEnVivo[clave];
+    if (!err) return false;
+    return valor.trim().length > 0 || intentoEnvio;
   };
 
   const manejarSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (cargando || envioEnCursoRef.current) {
+      return;
+    }
+    setIntentoEnvio(true);
     setErrorMensaje(null);
 
     const errores = validarCamposRegistro(form);
-    const primerError = Object.values(errores)[0];
-    if (primerError) {
-      setErroresCampos(errores);
-      setErrorMensaje(primerError);
+    const listaErrores = Object.values(errores);
+    if (listaErrores.length > 0) {
+      setErrorMensaje(
+        `No se envió la solicitud porque faltan o tienen formato inválido ${listaErrores.length} campos requeridos.`,
+      );
       return;
     }
 
-    setErroresCampos({});
+    envioEnCursoRef.current = true;
     setCargando(true);
     try {
       const resultado = await service.registrarCliente(form);
@@ -124,6 +129,7 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
       );
     } finally {
       setCargando(false);
+      envioEnCursoRef.current = false;
     }
   };
 
@@ -220,9 +226,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 3 letras"
                   value={form.primerNombre}
                   onChange={(e) => actualizarCampo('primerNombre', sanitizarSoloLetras(e.target.value, 50))}
-                  className={claseInput(Boolean(erroresCampos.primerNombre))}
+                  className={claseInput(tieneErrorVisual('primerNombre', form.primerNombre))}
                 />
-                {renderError('primerNombre')}
+                <FieldLiveStatus
+                  valor={form.primerNombre}
+                  error={erroresEnVivo.primerNombre}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 50 letras (sin números)"
+                  ayudaValido="Nombre válido"
+                />
               </div>
 
               <div>
@@ -236,9 +248,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Opcional (3-50 letras)"
                   value={form.segundoNombre}
                   onChange={(e) => actualizarCampo('segundoNombre', sanitizarSoloLetras(e.target.value, 50))}
-                  className={claseInput(Boolean(erroresCampos.segundoNombre))}
+                  className={claseInput(tieneErrorVisual('segundoNombre', form.segundoNombre))}
                 />
-                {renderError('segundoNombre')}
+                <FieldLiveStatus
+                  valor={form.segundoNombre}
+                  error={erroresEnVivo.segundoNombre}
+                  requerido={false}
+                  ayudaPendiente="3 a 50 letras si deseas capturarlo"
+                  ayudaValido="Segundo nombre válido"
+                />
               </div>
 
               <div>
@@ -253,9 +271,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 3 letras"
                   value={form.apellidoPaterno}
                   onChange={(e) => actualizarCampo('apellidoPaterno', sanitizarSoloLetras(e.target.value, 50))}
-                  className={claseInput(Boolean(erroresCampos.apellidoPaterno))}
+                  className={claseInput(tieneErrorVisual('apellidoPaterno', form.apellidoPaterno))}
                 />
-                {renderError('apellidoPaterno')}
+                <FieldLiveStatus
+                  valor={form.apellidoPaterno}
+                  error={erroresEnVivo.apellidoPaterno}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 50 letras (sin números)"
+                  ayudaValido="Apellido paterno válido"
+                />
               </div>
 
               <div>
@@ -270,9 +294,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 3 letras"
                   value={form.apellidoMaterno}
                   onChange={(e) => actualizarCampo('apellidoMaterno', sanitizarSoloLetras(e.target.value, 50))}
-                  className={claseInput(Boolean(erroresCampos.apellidoMaterno))}
+                  className={claseInput(tieneErrorVisual('apellidoMaterno', form.apellidoMaterno))}
                 />
-                {renderError('apellidoMaterno')}
+                <FieldLiveStatus
+                  valor={form.apellidoMaterno}
+                  error={erroresEnVivo.apellidoMaterno}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 50 letras (sin números)"
+                  ayudaValido="Apellido materno válido"
+                />
               </div>
 
               <div>
@@ -287,9 +317,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="18 caracteres sin espacios"
                   value={form.curp}
                   onChange={(e) => actualizarCampo('curp', sanitizarCurp(e.target.value))}
-                  className={`${claseInput(Boolean(erroresCampos.curp))} uppercase`}
+                  className={`${claseInput(tieneErrorVisual('curp', form.curp))} uppercase`}
                 />
-                {renderError('curp')}
+                <FieldLiveStatus
+                  valor={form.curp}
+                  error={erroresEnVivo.curp}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente={`18 caracteres RENAPO (${form.curp.trim().length}/18)`}
+                  ayudaValido="CURP con formato oficial válido"
+                />
               </div>
 
               <div>
@@ -304,9 +340,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="12-13 caracteres con homoclave"
                   value={form.rfc}
                   onChange={(e) => actualizarCampo('rfc', sanitizarRfc(e.target.value))}
-                  className={`${claseInput(Boolean(erroresCampos.rfc))} uppercase`}
+                  className={`${claseInput(tieneErrorVisual('rfc', form.rfc))} uppercase`}
                 />
-                {renderError('rfc')}
+                <FieldLiveStatus
+                  valor={form.rfc}
+                  error={erroresEnVivo.rfc}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente={`12 o 13 caracteres SAT (${form.rfc.trim().length}/13)`}
+                  ayudaValido="RFC con homoclave válido"
+                />
               </div>
 
               <div>
@@ -318,9 +360,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   type="date"
                   value={form.fechaNacimiento}
                   onChange={(e) => actualizarCampo('fechaNacimiento', e.target.value)}
-                  className={claseInput(Boolean(erroresCampos.fechaNacimiento))}
+                  className={claseInput(tieneErrorVisual('fechaNacimiento', form.fechaNacimiento))}
                 />
-                {renderError('fechaNacimiento')}
+                <FieldLiveStatus
+                  valor={form.fechaNacimiento}
+                  error={erroresEnVivo.fechaNacimiento}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="fecha válida (edad 18 a 120 años)"
+                  ayudaValido="Mayoría de edad verificada"
+                />
               </div>
 
               <div>
@@ -331,13 +379,19 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   id="reg-sexo"
                   value={form.sexo}
                   onChange={(e) => actualizarCampo('sexo', e.target.value)}
-                  className={claseInput(Boolean(erroresCampos.sexo))}
+                  className={claseInput(tieneErrorVisual('sexo', form.sexo))}
                 >
                   <option value="MASCULINO">MASCULINO</option>
                   <option value="FEMENINO">FEMENINO</option>
                   <option value="OTRO">OTRO</option>
                 </select>
-                {renderError('sexo')}
+                <FieldLiveStatus
+                  valor={form.sexo}
+                  error={erroresEnVivo.sexo}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="selecciona sexo"
+                  ayudaValido="Seleccionado"
+                />
               </div>
 
               <div>
@@ -348,7 +402,7 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   id="reg-estado-civil"
                   value={form.estadoCivil}
                   onChange={(e) => actualizarCampo('estadoCivil', e.target.value)}
-                  className={claseInput(Boolean(erroresCampos.estadoCivil))}
+                  className={claseInput(tieneErrorVisual('estadoCivil', form.estadoCivil))}
                 >
                   <option value="Soltero">Soltero</option>
                   <option value="Soltera">Soltera</option>
@@ -358,7 +412,13 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   <option value="Viudo">Viudo</option>
                   <option value="Union libre">Unión libre</option>
                 </select>
-                {renderError('estadoCivil')}
+                <FieldLiveStatus
+                  valor={form.estadoCivil}
+                  error={erroresEnVivo.estadoCivil}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="selecciona estado civil"
+                  ayudaValido="Seleccionado"
+                />
               </div>
 
               <div>
@@ -372,9 +432,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   maxLength={40}
                   value={form.nacionalidad}
                   onChange={(e) => actualizarCampo('nacionalidad', sanitizarSoloLetras(e.target.value, 40))}
-                  className={claseInput(Boolean(erroresCampos.nacionalidad))}
+                  className={claseInput(tieneErrorVisual('nacionalidad', form.nacionalidad))}
                 />
-                {renderError('nacionalidad')}
+                <FieldLiveStatus
+                  valor={form.nacionalidad}
+                  error={erroresEnVivo.nacionalidad}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 40 letras"
+                  ayudaValido="Nacionalidad válida"
+                />
               </div>
 
               <div className="sm:col-span-2">
@@ -389,9 +455,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="correo@ejemplo.com"
                   value={form.correo}
                   onChange={(e) => actualizarCampo('correo', sanitizarSinEspacios(e.target.value, 100))}
-                  className={claseInput(Boolean(erroresCampos.correo))}
+                  className={claseInput(tieneErrorVisual('correo', form.correo))}
                 />
-                {renderError('correo')}
+                <FieldLiveStatus
+                  valor={form.correo}
+                  error={erroresEnVivo.correo}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="correo válido sin espacios (6 a 100 caracteres)"
+                  ayudaValido="Correo válido"
+                />
               </div>
 
               <div>
@@ -407,9 +479,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="10 dígitos numéricos"
                   value={form.telefonoMovil}
                   onChange={(e) => actualizarCampo('telefonoMovil', sanitizarSoloDigitos(e.target.value, 10))}
-                  className={claseInput(Boolean(erroresCampos.telefonoMovil))}
+                  className={claseInput(tieneErrorVisual('telefonoMovil', form.telefonoMovil))}
                 />
-                {renderError('telefonoMovil')}
+                <FieldLiveStatus
+                  valor={form.telefonoMovil}
+                  error={erroresEnVivo.telefonoMovil}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente={`10 dígitos numéricos (${form.telefonoMovil.trim().length}/10)`}
+                  ayudaValido="Teléfono móvil válido"
+                />
               </div>
 
               <div>
@@ -426,9 +504,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   onChange={(e) =>
                     actualizarCampo('telefonoAlternativo', sanitizarSoloDigitos(e.target.value, 10))
                   }
-                  className={claseInput(Boolean(erroresCampos.telefonoAlternativo))}
+                  className={claseInput(tieneErrorVisual('telefonoAlternativo', form.telefonoAlternativo))}
                 />
-                {renderError('telefonoAlternativo')}
+                <FieldLiveStatus
+                  valor={form.telefonoAlternativo}
+                  error={erroresEnVivo.telefonoAlternativo}
+                  requerido={false}
+                  ayudaPendiente="10 dígitos distintos al móvil principal"
+                  ayudaValido="Teléfono alternativo válido"
+                />
               </div>
 
               <div>
@@ -443,9 +527,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 3 caracteres"
                   value={form.ocupacion}
                   onChange={(e) => actualizarCampo('ocupacion', sanitizarTextoOcupacion(e.target.value))}
-                  className={claseInput(Boolean(erroresCampos.ocupacion))}
+                  className={claseInput(tieneErrorVisual('ocupacion', form.ocupacion))}
                 />
-                {renderError('ocupacion')}
+                <FieldLiveStatus
+                  valor={form.ocupacion}
+                  error={erroresEnVivo.ocupacion}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 80 letras sin números"
+                  ayudaValido="Ocupación válida"
+                />
               </div>
 
               <div>
@@ -460,9 +550,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 2 caracteres"
                   value={form.empresa}
                   onChange={(e) => actualizarCampo('empresa', sanitizarTextoEmpresa(e.target.value))}
-                  className={claseInput(Boolean(erroresCampos.empresa))}
+                  className={claseInput(tieneErrorVisual('empresa', form.empresa))}
                 />
-                {renderError('empresa')}
+                <FieldLiveStatus
+                  valor={form.empresa}
+                  error={erroresEnVivo.empresa}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="2 a 100 caracteres"
+                  ayudaValido="Empresa válida"
+                />
               </div>
 
               <div>
@@ -478,9 +574,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   onChange={(e) =>
                     actualizarCampo('ingresoMensual', sanitizarDecimalPositivo(e.target.value))
                   }
-                  className={claseInput(Boolean(erroresCampos.ingresoMensual))}
+                  className={claseInput(tieneErrorVisual('ingresoMensual', form.ingresoMensual))}
                 />
-                {renderError('ingresoMensual')}
+                <FieldLiveStatus
+                  valor={form.ingresoMensual}
+                  error={erroresEnVivo.ingresoMensual}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="monto positivo en MXN (máx. 2 decimales)"
+                  ayudaValido="Ingreso mensual válido"
+                />
               </div>
             </div>
           </div>
@@ -504,9 +606,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 3 caracteres"
                   value={form.domicilio.calle}
                   onChange={(e) => actualizarDomicilio('calle', sanitizarCalle(e.target.value))}
-                  className={claseInput(Boolean(erroresCampos['domicilio.calle']))}
+                  className={claseInput(tieneErrorVisual('domicilio.calle', form.domicilio.calle))}
                 />
-                {renderError('domicilio.calle')}
+                <FieldLiveStatus
+                  valor={form.domicilio.calle}
+                  error={erroresEnVivo['domicilio.calle']}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 100 caracteres"
+                  ayudaValido="Calle válida"
+                />
               </div>
 
               <div>
@@ -523,9 +631,17 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   onChange={(e) =>
                     actualizarDomicilio('numeroExterior', sanitizarNumeroDomicilio(e.target.value))
                   }
-                  className={claseInput(Boolean(erroresCampos['domicilio.numeroExterior']))}
+                  className={claseInput(
+                    tieneErrorVisual('domicilio.numeroExterior', form.domicilio.numeroExterior),
+                  )}
                 />
-                {renderError('domicilio.numeroExterior')}
+                <FieldLiveStatus
+                  valor={form.domicilio.numeroExterior}
+                  error={erroresEnVivo['domicilio.numeroExterior']}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="1 a 20 caracteres sin espacios"
+                  ayudaValido="Número exterior válido"
+                />
               </div>
 
               <div>
@@ -541,9 +657,17 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   onChange={(e) =>
                     actualizarDomicilio('numeroInterior', sanitizarNumeroDomicilio(e.target.value))
                   }
-                  className={claseInput(Boolean(erroresCampos['domicilio.numeroInterior']))}
+                  className={claseInput(
+                    tieneErrorVisual('domicilio.numeroInterior', form.domicilio.numeroInterior),
+                  )}
                 />
-                {renderError('domicilio.numeroInterior')}
+                <FieldLiveStatus
+                  valor={form.domicilio.numeroInterior}
+                  error={erroresEnVivo['domicilio.numeroInterior']}
+                  requerido={false}
+                  ayudaPendiente="máx. 20 caracteres sin espacios"
+                  ayudaValido="Número interior válido"
+                />
               </div>
 
               <div>
@@ -558,9 +682,17 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Mínimo 3 caracteres"
                   value={form.domicilio.colonia}
                   onChange={(e) => actualizarDomicilio('colonia', sanitizarColonia(e.target.value))}
-                  className={claseInput(Boolean(erroresCampos['domicilio.colonia']))}
+                  className={claseInput(
+                    tieneErrorVisual('domicilio.colonia', form.domicilio.colonia),
+                  )}
                 />
-                {renderError('domicilio.colonia')}
+                <FieldLiveStatus
+                  valor={form.domicilio.colonia}
+                  error={erroresEnVivo['domicilio.colonia']}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 80 caracteres"
+                  ayudaValido="Colonia válida"
+                />
               </div>
 
               <div>
@@ -575,9 +707,17 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Solo letras (mín. 3)"
                   value={form.domicilio.municipio}
                   onChange={(e) => actualizarDomicilio('municipio', sanitizarLugar(e.target.value, 80))}
-                  className={claseInput(Boolean(erroresCampos['domicilio.municipio']))}
+                  className={claseInput(
+                    tieneErrorVisual('domicilio.municipio', form.domicilio.municipio),
+                  )}
                 />
-                {renderError('domicilio.municipio')}
+                <FieldLiveStatus
+                  valor={form.domicilio.municipio}
+                  error={erroresEnVivo['domicilio.municipio']}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="3 a 80 letras"
+                  ayudaValido="Municipio válido"
+                />
               </div>
 
               <div>
@@ -592,9 +732,17 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   placeholder="Solo letras (mín. 2)"
                   value={form.domicilio.estado}
                   onChange={(e) => actualizarDomicilio('estado', sanitizarLugar(e.target.value, 60))}
-                  className={claseInput(Boolean(erroresCampos['domicilio.estado']))}
+                  className={claseInput(
+                    tieneErrorVisual('domicilio.estado', form.domicilio.estado),
+                  )}
                 />
-                {renderError('domicilio.estado')}
+                <FieldLiveStatus
+                  valor={form.domicilio.estado}
+                  error={erroresEnVivo['domicilio.estado']}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="2 a 60 letras"
+                  ayudaValido="Estado válido"
+                />
               </div>
 
               <div className="grid grid-cols-2 gap-3">
@@ -613,9 +761,17 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                     onChange={(e) =>
                       actualizarDomicilio('codigoPostal', sanitizarSoloDigitos(e.target.value, 5))
                     }
-                    className={claseInput(Boolean(erroresCampos['domicilio.codigoPostal']))}
+                    className={claseInput(
+                      tieneErrorVisual('domicilio.codigoPostal', form.domicilio.codigoPostal),
+                    )}
                   />
-                  {renderError('domicilio.codigoPostal')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.codigoPostal}
+                    error={erroresEnVivo['domicilio.codigoPostal']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente={`5 dígitos (${form.domicilio.codigoPostal.trim().length}/5)`}
+                    ayudaValido="C.P. válido"
+                  />
                 </div>
 
                 <div>
@@ -629,9 +785,15 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                     maxLength={50}
                     value={form.domicilio.pais}
                     onChange={(e) => actualizarDomicilio('pais', sanitizarSoloLetras(e.target.value, 50))}
-                    className={claseInput(Boolean(erroresCampos['domicilio.pais']))}
+                    className={claseInput(tieneErrorVisual('domicilio.pais', form.domicilio.pais))}
                   />
-                  {renderError('domicilio.pais')}
+                  <FieldLiveStatus
+                    valor={form.domicilio.pais}
+                    error={erroresEnVivo['domicilio.pais']}
+                    mostrarErrorVacio={intentoEnvio}
+                    ayudaPendiente="3 a 50 letras"
+                    ayudaValido="País válido"
+                  />
                 </div>
               </div>
             </div>
@@ -656,7 +818,7 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                     maxLength={12}
                     value={form.password}
                     onChange={(e) => actualizarCampo('password', sanitizarSinEspacios(e.target.value, 12))}
-                    className={`${claseInput(Boolean(erroresCampos.password))} pr-10`}
+                    className={`${claseInput(tieneErrorVisual('password', form.password))} pr-10`}
                   />
                   <button
                     type="button"
@@ -667,10 +829,13 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                     {mostrarPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500 mt-1">
-                  8 a 12 caracteres sin espacios con mayúscula, minúscula, número y símbolo.
-                </p>
-                {renderError('password')}
+                <FieldLiveStatus
+                  valor={form.password}
+                  error={erroresEnVivo.password}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="8 a 12 caracteres seguros sin espacios"
+                  ayudaValido="Contraseña cumple las reglas de seguridad"
+                />
               </div>
 
               <div>
@@ -686,12 +851,28 @@ export function RegisterPage({ clienteServiceOverride }: RegisterPageProps) {
                   onChange={(e) =>
                     actualizarCampo('confirmarPassword', sanitizarSinEspacios(e.target.value, 12))
                   }
-                  className={claseInput(Boolean(erroresCampos.confirmarPassword))}
+                  className={claseInput(tieneErrorVisual('confirmarPassword', form.confirmarPassword))}
                 />
-                {renderError('confirmarPassword')}
+                <FieldLiveStatus
+                  valor={form.confirmarPassword}
+                  error={erroresEnVivo.confirmarPassword}
+                  mostrarErrorVacio={intentoEnvio}
+                  ayudaPendiente="repite exactamente la contraseña"
+                  ayudaValido="Confirmación idéntica"
+                />
               </div>
             </div>
+
+            <PasswordLiveChecklist
+              password={form.password}
+              confirmarPassword={form.confirmarPassword}
+            />
           </div>
+
+          <FormValidationSummaryBar
+            totalPendientes={totalPendientes}
+            textoListo="Todos los datos fiscales, de domicilio y contraseña están completos para registrar la cuenta."
+          />
 
           {errorMensaje && (
             <div
