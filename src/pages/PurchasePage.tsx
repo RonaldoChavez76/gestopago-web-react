@@ -44,7 +44,7 @@ export function PurchasePage({
 }: PurchasePageProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { apiClient, sesionActual, actualizarSaldoLocal } = useSession();
+  const { apiClient, sesionActual, saldoOculto, actualizarSaldoLocal } = useSession();
 
   const producto =
     productoOverride ?? (location.state as { producto?: CatalogProduct } | null)?.producto ?? null;
@@ -120,6 +120,15 @@ export function PurchasePage({
 
   const montoStr = montoTexto.trim();
   const montoNum = Number.parseFloat(montoStr);
+  const montoBasicoInvalido =
+    montoStr.length === 0 ||
+    !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(montoStr) ||
+    Number.isNaN(montoNum) ||
+    montoNum <= 0 ||
+    (precioFijo && Math.abs(montoNum - producto.precio) > 0.01);
+  const saldoInsuficiente =
+    saldoActual !== undefined && !Number.isNaN(montoNum) && montoNum > saldoActual;
+
   const errorMontoEnVivo =
     montoStr.length === 0
       ? 'Requerido'
@@ -127,7 +136,7 @@ export function PurchasePage({
         ? 'Debe ser un importe mayor a $0.00 con máximo 2 decimales.'
         : precioFijo && Math.abs(montoNum - producto.precio) > 0.01
           ? `Importe fijo requerido: $${producto.precio.toFixed(2)} MXN.`
-          : saldoActual !== undefined && montoNum > saldoActual
+          : saldoInsuficiente
             ? `Supera tu saldo disponible ($${saldoActual.toFixed(2)} MXN).`
             : null;
 
@@ -155,6 +164,16 @@ export function PurchasePage({
 
   const generarCodigoOtp = async () => {
     if (solicitandoOtp || procesando || operacionEnCursoRef.current) {
+      return;
+    }
+    if (montoBasicoInvalido) {
+      setErrorFormulario('Ingresa un importe válido antes de solicitar el código OTP.');
+      return;
+    }
+    if (saldoInsuficiente && saldoActual !== undefined) {
+      setErrorFormulario(
+        `No cuentas con saldo suficiente ($${saldoActual.toFixed(2)} MXN disponibles) para realizar esta compra.`,
+      );
       return;
     }
     if (cuentaLimpia.length === 0) {
@@ -334,7 +353,7 @@ export function PurchasePage({
           </div>
           {saldoActual !== undefined && (
             <span className="shrink-0 px-3 py-1 rounded-full bg-white border border-borde text-xs font-bold text-primario-oscuro">
-              Saldo: ${saldoActual.toFixed(2)}
+              {saldoOculto ? 'Saldo: $ ••••••' : `Saldo: $${saldoActual.toFixed(2)}`}
             </span>
           )}
         </div>
@@ -477,6 +496,14 @@ export function PurchasePage({
               ayudaPendiente="código OTP de 6 dígitos para autorizar el cargo"
               ayudaValido="Código OTP de 6 dígitos completo"
             />
+            {saldoInsuficiente && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-xs font-semibold text-red-700">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  Saldo insuficiente para esta compra; no es posible solicitar el código OTP.
+                </span>
+              </p>
+            )}
             {otpGenerado && (
               <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />

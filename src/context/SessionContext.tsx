@@ -26,6 +26,8 @@ export interface SessionContextValue {
   sesionActual: UserSession | null;
   estaAutenticado: boolean;
   cargando: boolean;
+  saldoOculto: boolean;
+  alternarSaldoOculto: () => void;
   mensajeAlertaSesion: string | null;
   retoPendiente: PendingTwoFactorChallenge | null;
   iniciarPreLogin: (params: {
@@ -71,6 +73,7 @@ export function SessionProvider({
     storage.obtenerSesion(),
   );
   const [cargando, setCargando] = useState(false);
+  const [saldoOculto, setSaldoOculto] = useState(false);
   const [mensajeAlertaSesion, setMensajeAlertaSesion] = useState<string | null>(null);
   const [retoPendiente, setRetoPendiente] = useState<PendingTwoFactorChallenge | null>(null);
 
@@ -98,6 +101,10 @@ export function SessionProvider({
     () => authServiceOverride ?? new AuthService({ apiClient }),
     [authServiceOverride, apiClient],
   );
+
+  const alternarSaldoOculto = useCallback(() => {
+    setSaldoOculto((prev) => !prev);
+  }, []);
 
   const limpiarAlertaSesion = useCallback(() => {
     setMensajeAlertaSesion(null);
@@ -134,6 +141,7 @@ export function SessionProvider({
     storage.limpiarSesion();
     setSesionActual(null);
     setRetoPendiente(null);
+    setSaldoOculto(false);
     setMensajeAlertaSesion('Tu cuenta fue dada de baja correctamente y tu sesión ha sido cerrada.');
   }, [storage]);
 
@@ -261,6 +269,7 @@ export function SessionProvider({
       storage.limpiarSesion();
       setSesionActual(null);
       setRetoPendiente(null);
+      setSaldoOculto(false);
       setCargando(false);
     }
   }, [authService, storage]);
@@ -302,6 +311,8 @@ export function SessionProvider({
       sesionActual,
       estaAutenticado,
       cargando,
+      saldoOculto,
+      alternarSaldoOculto,
       mensajeAlertaSesion,
       retoPendiente,
       iniciarPreLogin,
@@ -322,6 +333,8 @@ export function SessionProvider({
       sesionActual,
       estaAutenticado,
       cargando,
+      saldoOculto,
+      alternarSaldoOculto,
       mensajeAlertaSesion,
       retoPendiente,
       iniciarPreLogin,
@@ -339,6 +352,10 @@ export function SessionProvider({
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
+}
+
+export function useSessionOptional(): SessionContextValue | null {
+  return useContext(SessionContext);
 }
 
 export function useSession(): SessionContextValue {

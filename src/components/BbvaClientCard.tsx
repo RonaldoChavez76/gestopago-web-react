@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Check, Copy, Eye, EyeOff, ShieldCheck } from 'lucide-react';
+import { useSessionOptional } from '../context/SessionContext';
 import { formatearMonedaMxn } from './AppLayout';
 
 export interface BbvaClientCardProps {
@@ -42,9 +43,19 @@ export function BbvaClientCard({
   clienteId,
   headingTitular = false,
 }: BbvaClientCardProps) {
-  const [mostrarSaldo, setMostrarSaldo] = useState(true);
+  const sessionCtx = useSessionOptional();
+  const [mostrarSaldoLocal, setMostrarSaldoLocal] = useState(true);
   const [ocultarCuenta, setOcultarCuenta] = useState(false);
   const [copiado, setCopiado] = useState(false);
+
+  const mostrarSaldo = sessionCtx ? !sessionCtx.saldoOculto : mostrarSaldoLocal;
+  const manejarAlternarSaldo = () => {
+    if (sessionCtx) {
+      sessionCtx.alternarSaldoOculto();
+    } else {
+      setMostrarSaldoLocal((prev) => !prev);
+    }
+  };
 
   const cuentaVisual = formatearNumeroCuenta(numeroCuenta, ocultarCuenta);
 
@@ -113,7 +124,7 @@ export function BbvaClientCard({
               <button
                 type="button"
                 aria-label={mostrarSaldo ? 'Ocultar saldo' : 'Mostrar saldo'}
-                onClick={() => setMostrarSaldo((prev) => !prev)}
+                onClick={manejarAlternarSaldo}
                 className="inline-flex items-center gap-1 rounded-lg bg-white/10 px-2 py-0.5 text-[11px] font-medium text-sky-100 hover:bg-white/20 cursor-pointer"
               >
                 {mostrarSaldo ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}

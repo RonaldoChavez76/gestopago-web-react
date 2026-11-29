@@ -163,7 +163,7 @@ export function FormValidationSummaryBar({
           </span>
           <span>
             {detallePrincipal ??
-              'Completa o corrige los campos indicados; no se enviará ninguna petición al servidor hasta que sean válidos.'}
+              'Completa o corrige los campos indicados para continuar.'}
           </span>
         </div>
       </div>
@@ -175,7 +175,7 @@ export function FormValidationSummaryBar({
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 flex items-center gap-2 text-xs font-medium text-slate-700">
         <Info className="w-4 h-4 text-slate-500 shrink-0" />
         <span>
-          Datos válidos. Modifica al menos un campo si deseas guardar cambios en el servidor.
+          Tus datos están completos. Modifica algún campo si deseas guardar cambios.
         </span>
       </div>
     );
