@@ -228,12 +228,71 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
     );
 
     const cuentaInput = screen.getByLabelText(/Cuenta bancaria de cargo/i);
-    await user.clear(cuentaInput);
-    await user.type(cuentaInput, '994146');
-    expect(screen.getByText(/Faltan 10 dígitos para completar 16 dígitos/i)).toBeInTheDocument();
+    expect(cuentaInput).toHaveAttribute('readonly');
+    expect(cuentaInput).toHaveValue('9941467045485002');
+    await user.type(cuentaInput, '1234');
+    expect(cuentaInput).toHaveValue('9941467045485002');
+
+    const montoInput = screen.getByLabelText(/Importe de la operación \(MXN\)/i);
+    await user.clear(montoInput);
+    await user.type(montoInput, '5000');
+    expect(
+      screen.getByText(/Importe fijo requerido: \$50\.00 MXN\./i),
+    ).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Generar OTP/i }));
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('bloquea scripts maliciosos silenciosamente al pegar o escribir en los formularios dejando la casilla en blanco', async () => {
+    const user = userEvent.setup();
+    const storage = new SessionStorageService();
+    const fetchMock = vi.fn<typeof fetch>();
+    const apiClient = new ApiClient({ sessionStorage: storage, fetchFn: fetchMock });
+
+    const { unmount } = render(
+      <MemoryRouter initialEntries={['/login']}>
+        <SessionProvider storageOverride={storage} apiClientOverride={apiClient} enableAutoSync={false}>
+          <AppRoutes />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    const correoInput = screen.getByLabelText(/Correo electrónico/i);
+    const passwordInput = screen.getByLabelText(/^Contraseña$/i);
+
+    await user.click(correoInput);
+    await user.paste('<script>alert(1)</script>');
+    expect(correoInput).toHaveValue('');
+
+    fireEvent.change(correoInput, { target: { value: '<img src=x onerror=alert(1)>' } });
+    expect(correoInput).toHaveValue('');
+
+    await user.click(passwordInput);
+    await user.paste("'; DROP TABLE usuarios; --");
+    expect(passwordInput).toHaveValue('');
+
+    await user.type(correoInput, 'ana.lopez@correo.com');
+    await user.type(passwordInput, 'Segura2026!');
+    expect(correoInput).toHaveValue('ana.lopez@correo.com');
+    expect(passwordInput).toHaveValue('Segura2026!');
+    unmount();
+
+    render(
+      <MemoryRouter initialEntries={['/registro']}>
+        <SessionProvider storageOverride={storage} apiClientOverride={apiClient} enableAutoSync={false}>
+          <AppRoutes />
+        </SessionProvider>
+      </MemoryRouter>,
+    );
+
+    const primerNombreInput = screen.getByLabelText(/Primer nombre \*/i);
+    await user.click(primerNombreInput);
+    await user.paste('javascript:alert(document.cookie)');
+    expect(primerNombreInput).toHaveValue('');
+
+    await user.type(primerNombreInput, 'Ana María');
+    expect(primerNombreInput).toHaveValue('Ana María');
   });
 
   it('evita peticiones innecesarias al guardar perfil sin cambios y al repetir consultas ejecutivas', async () => {

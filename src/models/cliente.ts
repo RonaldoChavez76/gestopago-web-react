@@ -1,3 +1,5 @@
+import { contieneScriptMalicioso } from '../utils/antiScriptGuard';
+
 export interface DomicilioPerfil {
   calle: string;
   numeroExterior: string;
@@ -106,6 +108,7 @@ export const REGEX_CUENTA_16 = /^[0-9]{16}$/;
 export const REGEX_DIGITOS_REPETIDOS_10 = /^(\d)\1{9}$/;
 
 export function sanitizarSoloLetras(valor: string, maxLength = 50): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü ]/g, '')
     .replace(/^\s+/, '')
@@ -114,14 +117,17 @@ export function sanitizarSoloLetras(valor: string, maxLength = 50): string {
 }
 
 export function sanitizarSinEspacios(valor: string, maxLength = 100): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor.replace(/\s+/g, '').slice(0, maxLength);
 }
 
 export function sanitizarSoloDigitos(valor: string, maxLength = 16): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor.replace(/[^0-9]/g, '').slice(0, maxLength);
 }
 
 export function sanitizarCurp(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
@@ -129,6 +135,7 @@ export function sanitizarCurp(valor: string): string {
 }
 
 export function sanitizarRfc(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .toUpperCase()
     .replace(/[^A-Z0-9&Ñ]/g, '')
@@ -136,14 +143,17 @@ export function sanitizarRfc(valor: string): string {
 }
 
 export function sanitizarNumeroDomicilio(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor.replace(/[^A-Za-z0-9\-/]/g, '').slice(0, 20);
 }
 
 export function sanitizarReferenciaServicio(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor.replace(/[^A-Za-z0-9\-]/g, '').slice(0, 40);
 }
 
 export function sanitizarDecimalPositivo(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   const soloDigitosYPunto = valor.replace(/[^0-9.]/g, '');
   const partes = soloDigitosYPunto.split('.');
   if (partes.length === 1) {
@@ -153,6 +163,7 @@ export function sanitizarDecimalPositivo(valor: string): string {
 }
 
 export function sanitizarTextoOcupacion(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü.\-/ ]/g, '')
     .replace(/^\s+/, '')
@@ -161,6 +172,7 @@ export function sanitizarTextoOcupacion(valor: string): string {
 }
 
 export function sanitizarTextoEmpresa(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9.,&\-/ ]/g, '')
     .replace(/^\s+/, '')
@@ -169,6 +181,7 @@ export function sanitizarTextoEmpresa(valor: string): string {
 }
 
 export function sanitizarCalle(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9.,#\-/ ]/g, '')
     .replace(/^\s+/, '')
@@ -177,6 +190,7 @@ export function sanitizarCalle(valor: string): string {
 }
 
 export function sanitizarColonia(valor: string): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü0-9.\- ]/g, '')
     .replace(/^\s+/, '')
@@ -185,6 +199,7 @@ export function sanitizarColonia(valor: string): string {
 }
 
 export function sanitizarLugar(valor: string, maxLength = 80): string {
+  if (contieneScriptMalicioso(valor)) return '';
   return valor
     .replace(/[^A-Za-zÁÉÍÓÚáéíóúÑñÜü.\- ]/g, '')
     .replace(/^\s+/, '')
