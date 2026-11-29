@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Navigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   CreditCard,
   Edit3,
   ReceiptText,
@@ -20,11 +21,19 @@ import {
 } from 'lucide-react';
 import { formatearMonedaMxn } from '../components/AppLayout';
 import { ExecutiveClientEditModal } from '../components/ExecutiveClientEditModal';
+import { FieldLiveStatus } from '../components/FormValidationFeedback';
 import { HistoryDetailModal } from '../components/HistoryDetailModal';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import { esUsuarioEjecutivo } from '../models/auth';
-import { type ClientePerfil, construirNombreCompleto } from '../models/cliente';
+import {
+  type ClientePerfil,
+  construirNombreCompleto,
+  sanitizarCurp,
+  sanitizarRfc,
+  sanitizarSinEspacios,
+  sanitizarSoloDigitos,
+} from '../models/cliente';
 import {
   type ClienteResumenEjecutivo,
   type CuentaResumenEjecutivo,
@@ -35,7 +44,10 @@ import {
   type UsuarioResumenEjecutivo,
   crearFiltrosClientesIniciales,
   crearFiltrosCuentasIniciales,
+  serializarFiltrosClientes,
+  serializarFiltrosCuentas,
   validarFiltrosClientes,
+  validarFiltrosCuentas,
 } from '../models/ejecutivo';
 import type { PurchaseTransactionResult } from '../models/transaction';
 import { ClienteService } from '../services/clienteService';
@@ -128,21 +140,81 @@ export function ExecutiveDashboardPage({
   const [clienteParaReactivar, setClienteParaReactivar] = useState<ClientePerfil | null>(null);
   const [procesandoReactivacion, setProcesandoReactivacion] = useState(false);
 
+  const ultimaBusquedaClientesRef = useRef<string | null>(null);
+  const ultimaBusquedaCuentasRef = useRef<string | null>(null);
+  const ultimoUsuarioConsultadoRef = useRef<string | null>(null);
+  const ultimaAuditoriaRef = useRef<string | null>(null);
+  const ultimoUpcConsultadoRef = useRef<string | null>(null);
+  const buscandoClientesRef = useRef(false);
+  const buscandoCuentasRef = useRef(false);
+  const consultandoUsuarioRef = useRef(false);
+  const auditandoRef = useRef(false);
+
   const esEjecutivo = esUsuarioEjecutivo(sesionActual);
 
+  const errorVivoFiltrosClientes = useMemo(
+    () => validarFiltrosClientes(filtrosClientes),
+    [filtrosClientes],
+  );
+  const errorVivoFiltrosCuentas = useMemo(
+    () => validarFiltrosCuentas(filtrosCuentas),
+    [filtrosCuentas],
+  );
+
+  const usuarioIdLimpio = usuarioIdInput.trim();
+  const errorVivoUsuarioId =
+    usuarioIdLimpio.length === 0
+      ? 'Requerido'
+      : !/^[0-9]+$/.test(usuarioIdLimpio) || Number(usuarioIdLimpio) <= 0
+        ? 'Debe ser un entero positivo mayor a 0.'
+        : null;
+
+  const audClienteLimpio = auditoriaClienteId.trim();
+  const audCuentaLimpia = auditoriaCuenta.trim();
+  const errorVivoAuditoria =
+    audClienteLimpio.length === 0 && audCuentaLimpia.length === 0
+      ? null
+      : audClienteLimpio.length > 0 &&
+          (!/^[0-9]+$/.test(audClienteLimpio) || Number(audClienteLimpio) <= 0)
+        ? 'El ID de cliente debe ser un número entero positivo.'
+        : audCuentaLimpia.length > 0 && !/^[0-9]{4,16}$/.test(audCuentaLimpia)
+          ? 'El número de cuenta en auditoría debe contener de 4 a 16 dígitos.'
+          : null;
+
+  const audUpcLimpio = auditoriaUpc.trim();
+  const errorVivoUpc =
+    audUpcLimpio.length === 0
+      ? 'Requerido'
+      : !/^[A-Za-z0-9\-_]{3,64}$/.test(audUpcLimpio)
+        ? 'El folio UPC debe tener de 3 a 64 caracteres alfanuméricos sin espacios.'
+        : null;
+
   const ejecutarBusquedaClientes = useCallback(
-    async (criterios: FiltroBusquedaClientes) => {
+    async (criterios: FiltroBusquedaClientes, opciones?: { forzar?: boolean }) => {
+      if (buscandoClientesRef.current) return;
+
       const errorValidacion = validarFiltrosClientes(criterios);
       if (errorValidacion) {
         setErrorGlobal(errorValidacion);
         return;
       }
 
+      const clave = serializarFiltrosClientes(criterios);
+      if (!opciones?.forzar && ultimaBusquedaClientesRef.current === clave) {
+        setErrorGlobal(null);
+        setAvisoGlobal(
+          'Ya se muestran los resultados para estos mismos filtros; modifica algún criterio para consultar nuevamente.',
+        );
+        return;
+      }
+
+      buscandoClientesRef.current = true;
       setCargandoClientes(true);
       setErrorGlobal(null);
       try {
         const resultado = await ejecutivoService.buscarClientes(criterios);
         setClientesPage(resultado);
+        ultimaBusquedaClientesRef.current = clave;
       } catch (error) {
         setErrorGlobal(
           error instanceof ApiException
@@ -151,26 +223,38 @@ export function ExecutiveDashboardPage({
         );
       } finally {
         setCargandoClientes(false);
+        buscandoClientesRef.current = false;
       }
     },
     [ejecutivoService],
   );
 
   const ejecutarBusquedaCuentas = useCallback(
-    async (criterios: FiltroBusquedaCuentas) => {
-      if (
-        criterios.clienteId.trim().length > 0 &&
-        (!/^[0-9]+$/.test(criterios.clienteId.trim()) || Number(criterios.clienteId.trim()) <= 0)
-      ) {
-        setErrorGlobal('El ID de cliente para cuentas debe ser un entero positivo.');
+    async (criterios: FiltroBusquedaCuentas, opciones?: { forzar?: boolean }) => {
+      if (buscandoCuentasRef.current) return;
+
+      const errorValidacion = validarFiltrosCuentas(criterios);
+      if (errorValidacion) {
+        setErrorGlobal(errorValidacion);
         return;
       }
 
+      const clave = serializarFiltrosCuentas(criterios);
+      if (!opciones?.forzar && ultimaBusquedaCuentasRef.current === clave) {
+        setErrorGlobal(null);
+        setAvisoGlobal(
+          'Ya se muestran las cuentas bancarias para estos mismos criterios; cambia algún filtro para consultar de nuevo.',
+        );
+        return;
+      }
+
+      buscandoCuentasRef.current = true;
       setCargandoCuentas(true);
       setErrorGlobal(null);
       try {
         const resultado = await ejecutivoService.buscarCuentas(criterios);
         setCuentasPage(resultado);
+        ultimaBusquedaCuentasRef.current = clave;
       } catch (error) {
         setErrorGlobal(
           error instanceof ApiException
@@ -179,13 +263,20 @@ export function ExecutiveDashboardPage({
         );
       } finally {
         setCargandoCuentas(false);
+        buscandoCuentasRef.current = false;
       }
     },
     [ejecutivoService],
   );
 
   const ejecutarAuditoriaCompras = useCallback(
-    async (clienteIdStr: string, numeroCuentaStr: string) => {
+    async (
+      clienteIdStr: string,
+      numeroCuentaStr: string,
+      opciones?: { forzar?: boolean },
+    ) => {
+      if (auditandoRef.current) return;
+
       const idLimpio = clienteIdStr.trim();
       const cuentaLimpia = numeroCuentaStr.trim();
 
@@ -197,7 +288,21 @@ export function ExecutiveDashboardPage({
         setErrorGlobal('El ID de cliente para auditoría debe ser un entero positivo.');
         return;
       }
+      if (cuentaLimpia.length > 0 && !/^[0-9]{4,16}$/.test(cuentaLimpia)) {
+        setErrorGlobal('El número de cuenta para auditoría debe contener entre 4 y 16 dígitos.');
+        return;
+      }
 
+      const clave = `${idLimpio}|${cuentaLimpia}`;
+      if (!opciones?.forzar && ultimaAuditoriaRef.current === clave) {
+        setErrorGlobal(null);
+        setAvisoGlobal(
+          'El historial para este cliente o cuenta ya está cargado; modifica el criterio si deseas auditar otro registro.',
+        );
+        return;
+      }
+
+      auditandoRef.current = true;
       setCargandoAuditoria(true);
       setErrorGlobal(null);
       try {
@@ -207,6 +312,7 @@ export function ExecutiveDashboardPage({
         });
         setComprasAuditadas(lista);
         setAuditoriaConsultada(true);
+        ultimaAuditoriaRef.current = clave;
       } catch (error) {
         setErrorGlobal(
           error instanceof ApiException
@@ -215,6 +321,7 @@ export function ExecutiveDashboardPage({
         );
       } finally {
         setCargandoAuditoria(false);
+        auditandoRef.current = false;
       }
     },
     [transactionService],
@@ -222,7 +329,7 @@ export function ExecutiveDashboardPage({
 
   useEffect(() => {
     if (!esEjecutivo) return;
-    void ejecutarBusquedaClientes(crearFiltrosClientesIniciales());
+    void ejecutarBusquedaClientes(crearFiltrosClientesIniciales(), { forzar: true });
   }, [esEjecutivo, ejecutarBusquedaClientes]);
 
   if (!esEjecutivo) {
@@ -233,7 +340,7 @@ export function ExecutiveDashboardPage({
     setPestana(nueva);
     setErrorGlobal(null);
     if (nueva === 'cuentas' && cuentasPage === null && !cargandoCuentas) {
-      void ejecutarBusquedaCuentas(filtrosCuentas);
+      void ejecutarBusquedaCuentas(filtrosCuentas, { forzar: true });
     }
   };
 
@@ -300,7 +407,7 @@ export function ExecutiveDashboardPage({
       setClienteParaBaja(null);
       setConfirmacionBajaTexto('');
       setAvisoGlobal(`Baja lógica aplicada correctamente al cliente #${id} (${nombre}).`);
-      await ejecutarBusquedaClientes(filtrosClientes);
+      await ejecutarBusquedaClientes(filtrosClientes, { forzar: true });
     } catch (error) {
       setErrorGlobal(
         error instanceof ApiException
@@ -322,7 +429,7 @@ export function ExecutiveDashboardPage({
     };
     setFiltrosCuentas(siguientesFiltros);
     setPestana('cuentas');
-    void ejecutarBusquedaCuentas(siguientesFiltros);
+    void ejecutarBusquedaCuentas(siguientesFiltros, { forzar: true });
   };
 
   const irAAuditoria = (clienteId?: number, numeroCuenta?: string) => {
@@ -331,23 +438,37 @@ export function ExecutiveDashboardPage({
     setAuditoriaClienteId(idStr);
     setAuditoriaCuenta(cuentaStr);
     setPestana('usuarios');
-    void ejecutarAuditoriaCompras(idStr, cuentaStr);
+    void ejecutarAuditoriaCompras(idStr, cuentaStr, { forzar: true });
   };
 
   const manejarConsultarUsuario = async (event: FormEvent) => {
     event.preventDefault();
+    if (cargandoUsuario || consultandoUsuarioRef.current) return;
+
     const limpio = usuarioIdInput.trim();
     if (!/^[0-9]+$/.test(limpio) || Number(limpio) <= 0) {
       setErrorGlobal('Ingresa un ID de usuario numérico positivo.');
       return;
     }
 
+    if (
+      ultimoUsuarioConsultadoRef.current === limpio &&
+      usuarioConsultado !== null &&
+      usuarioConsultado.id === Number.parseInt(limpio, 10)
+    ) {
+      setErrorGlobal(null);
+      setAvisoGlobal(`El expediente del usuario #${limpio} ya está cargado en pantalla.`);
+      return;
+    }
+
+    consultandoUsuarioRef.current = true;
     setCargandoUsuario(true);
     setErrorGlobal(null);
     setUsuarioConsultado(null);
     try {
       const resultado = await ejecutivoService.consultarUsuarioPorId(Number.parseInt(limpio, 10));
       setUsuarioConsultado(resultado);
+      ultimoUsuarioConsultadoRef.current = limpio;
     } catch (error) {
       setErrorGlobal(
         error instanceof ApiException
@@ -356,22 +477,41 @@ export function ExecutiveDashboardPage({
       );
     } finally {
       setCargandoUsuario(false);
+      consultandoUsuarioRef.current = false;
     }
   };
 
   const manejarConsultarUpc = async (event: FormEvent) => {
     event.preventDefault();
+    if (cargandoAuditoria || auditandoRef.current) return;
+
     const upcLimpio = auditoriaUpc.trim();
     if (upcLimpio.length === 0) {
       setErrorGlobal('Ingresa un folio UPC para consultar el comprobante.');
       return;
     }
+    if (!/^[A-Za-z0-9\-_]{3,64}$/.test(upcLimpio)) {
+      setErrorGlobal(
+        'El folio UPC debe contener entre 3 y 64 caracteres alfanuméricos sin espacios.',
+      );
+      return;
+    }
+    if (
+      ultimoUpcConsultadoRef.current === upcLimpio &&
+      compraModal !== null &&
+      compraModal.upc === upcLimpio
+    ) {
+      setErrorGlobal(null);
+      return;
+    }
 
+    auditandoRef.current = true;
     setCargandoAuditoria(true);
     setErrorGlobal(null);
     try {
       const comprobante = await transactionService.consultarDetallePorUpc(upcLimpio);
       setCompraModal(comprobante);
+      ultimoUpcConsultadoRef.current = upcLimpio;
     } catch (error) {
       setErrorGlobal(
         error instanceof ApiException
@@ -380,6 +520,7 @@ export function ExecutiveDashboardPage({
       );
     } finally {
       setCargandoAuditoria(false);
+      auditandoRef.current = false;
     }
   };
 
@@ -531,7 +672,7 @@ export function ExecutiveDashboardPage({
                   onChange={(e) =>
                     setFiltrosClientes((prev) => ({
                       ...prev,
-                      curp: e.target.value.toUpperCase(),
+                      curp: sanitizarCurp(e.target.value),
                     }))
                   }
                   className={INPUT_CLASS}
@@ -551,7 +692,7 @@ export function ExecutiveDashboardPage({
                   onChange={(e) =>
                     setFiltrosClientes((prev) => ({
                       ...prev,
-                      rfc: e.target.value.toUpperCase(),
+                      rfc: sanitizarRfc(e.target.value),
                     }))
                   }
                   className={INPUT_CLASS}
@@ -565,10 +706,14 @@ export function ExecutiveDashboardPage({
                 <input
                   id="ej-filtro-correo"
                   type="email"
+                  maxLength={100}
                   placeholder="cliente@correo.com"
                   value={filtrosClientes.correo}
                   onChange={(e) =>
-                    setFiltrosClientes((prev) => ({ ...prev, correo: e.target.value }))
+                    setFiltrosClientes((prev) => ({
+                      ...prev,
+                      correo: sanitizarSinEspacios(e.target.value, 100),
+                    }))
                   }
                   className={INPUT_CLASS}
                 />
@@ -581,10 +726,15 @@ export function ExecutiveDashboardPage({
                 <input
                   id="ej-filtro-cuenta"
                   type="text"
+                  inputMode="numeric"
+                  maxLength={16}
                   placeholder="16 dígitos"
                   value={filtrosClientes.numeroCuenta}
                   onChange={(e) =>
-                    setFiltrosClientes((prev) => ({ ...prev, numeroCuenta: e.target.value }))
+                    setFiltrosClientes((prev) => ({
+                      ...prev,
+                      numeroCuenta: sanitizarSoloDigitos(e.target.value, 16),
+                    }))
                   }
                   className={INPUT_CLASS}
                 />
@@ -667,6 +817,18 @@ export function ExecutiveDashboardPage({
                 />
               </div>
             </div>
+
+            {errorVivoFiltrosClientes ? (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-red-600">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Validación en vivo: {errorVivoFiltrosClientes}</span>
+              </p>
+            ) : (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Criterios de filtrado de clientes válidos.</span>
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-2.5">
               <button
@@ -865,10 +1027,15 @@ export function ExecutiveDashboardPage({
                 <input
                   id="ej-cuenta-numero"
                   type="text"
+                  inputMode="numeric"
+                  maxLength={16}
                   placeholder="Ej. 9941467045485002"
                   value={filtrosCuentas.numeroCuenta}
                   onChange={(e) =>
-                    setFiltrosCuentas((prev) => ({ ...prev, numeroCuenta: e.target.value }))
+                    setFiltrosCuentas((prev) => ({
+                      ...prev,
+                      numeroCuenta: sanitizarSoloDigitos(e.target.value, 16),
+                    }))
                   }
                   className={INPUT_CLASS}
                 />
@@ -906,6 +1073,18 @@ export function ExecutiveDashboardPage({
                 <span>Solo cuentas activas</span>
               </label>
             </div>
+
+            {errorVivoFiltrosCuentas ? (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-red-600">
+                <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                <span>Validación en vivo: {errorVivoFiltrosCuentas}</span>
+              </p>
+            ) : (
+              <p className="flex items-center gap-1.5 text-xs font-medium text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>Criterios de búsqueda de cuentas válidos.</span>
+              </p>
+            )}
 
             <div className="flex flex-wrap gap-2.5">
               <button
@@ -1052,30 +1231,38 @@ export function ExecutiveDashboardPage({
             <form
               noValidate
               onSubmit={(e) => void manejarConsultarUsuario(e)}
-              className="flex flex-col sm:flex-row gap-3 sm:items-end"
+              className="space-y-2"
             >
-              <div className="flex-1 max-w-xs">
-                <label htmlFor="ej-usuario-id" className="block text-xs font-semibold text-slate-700 mb-1">
-                  ID de usuario *
-                </label>
-                <input
-                  id="ej-usuario-id"
-                  type="text"
-                  inputMode="numeric"
-                  placeholder="Ej. 2"
-                  value={usuarioIdInput}
-                  onChange={(e) => setUsuarioIdInput(e.target.value.replace(/[^0-9]/g, ''))}
-                  className={INPUT_CLASS}
-                />
+              <div className="flex flex-col sm:flex-row gap-3 sm:items-end">
+                <div className="flex-1 max-w-xs">
+                  <label htmlFor="ej-usuario-id" className="block text-xs font-semibold text-slate-700 mb-1">
+                    ID de usuario *
+                  </label>
+                  <input
+                    id="ej-usuario-id"
+                    type="text"
+                    inputMode="numeric"
+                    placeholder="Ej. 2"
+                    value={usuarioIdInput}
+                    onChange={(e) => setUsuarioIdInput(e.target.value.replace(/[^0-9]/g, ''))}
+                    className={INPUT_CLASS}
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={cargandoUsuario}
+                  className="inline-flex items-center justify-center gap-2 rounded-xl bg-primario px-4 py-2.5 text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-50 cursor-pointer"
+                >
+                  <Search className="w-4 h-4" />
+                  <span>{cargandoUsuario ? 'Consultando...' : 'Consultar usuario'}</span>
+                </button>
               </div>
-              <button
-                type="submit"
-                disabled={cargandoUsuario}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-primario px-4 py-2.5 text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-50 cursor-pointer"
-              >
-                <Search className="w-4 h-4" />
-                <span>{cargandoUsuario ? 'Consultando...' : 'Consultar usuario'}</span>
-              </button>
+              <FieldLiveStatus
+                valor={usuarioIdInput}
+                error={errorVivoUsuarioId}
+                ayudaPendiente="ingresa un ID numérico positivo de usuario"
+                ayudaValido="ID de usuario listo para consultar"
+              />
             </form>
 
             {usuarioConsultado && (
@@ -1176,13 +1363,33 @@ export function ExecutiveDashboardPage({
                     <input
                       id="ej-aud-cuenta"
                       type="text"
+                      inputMode="numeric"
+                      maxLength={16}
                       placeholder="16 dígitos"
                       value={auditoriaCuenta}
-                      onChange={(e) => setAuditoriaCuenta(e.target.value)}
+                      onChange={(e) =>
+                        setAuditoriaCuenta(sanitizarSoloDigitos(e.target.value, 16))
+                      }
                       className={INPUT_CLASS}
                     />
                   </div>
                 </div>
+                {audClienteLimpio.length === 0 && audCuentaLimpia.length === 0 ? (
+                  <p className="flex items-start gap-1 text-[11px] font-medium text-amber-700">
+                    <Clock className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>Falta: captura un ID de cliente o número de cuenta (4 a 16 dígitos)</span>
+                  </p>
+                ) : errorVivoAuditoria ? (
+                  <p className="flex items-start gap-1 text-[11px] font-medium text-red-600">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                    <span>{errorVivoAuditoria}</span>
+                  </p>
+                ) : (
+                  <p className="flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
+                    <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                    <span>Criterio de auditoría válido</span>
+                  </p>
+                )}
                 <button
                   type="submit"
                   disabled={cargandoAuditoria}
@@ -1208,10 +1415,17 @@ export function ExecutiveDashboardPage({
                   <input
                     id="ej-aud-upc"
                     type="text"
+                    maxLength={64}
                     placeholder="Ej. 7501234567890"
                     value={auditoriaUpc}
-                    onChange={(e) => setAuditoriaUpc(e.target.value)}
+                    onChange={(e) => setAuditoriaUpc(sanitizarSinEspacios(e.target.value, 64))}
                     className={INPUT_CLASS}
+                  />
+                  <FieldLiveStatus
+                    valor={auditoriaUpc}
+                    error={errorVivoUpc}
+                    ayudaPendiente="ingresa un folio UPC sin espacios (3 a 64 caracteres)"
+                    ayudaValido="Folio UPC con formato válido"
                   />
                 </div>
                 <button
@@ -1417,7 +1631,7 @@ export function ExecutiveDashboardPage({
                       setAvisoGlobal(
                         `Cliente #${clienteObjetivo.id} (${construirNombreCompleto(clienteObjetivo)}) reactivado correctamente.`,
                       );
-                      await ejecutarBusquedaClientes(filtrosClientes);
+                      await ejecutarBusquedaClientes(filtrosClientes, { forzar: true });
                     } catch (error) {
                       setErrorGlobal(
                         error instanceof ApiException

@@ -1,4 +1,4 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -23,6 +23,10 @@ import {
   setEnvironment,
   subscribeEnvironment,
 } from '../config/apiConfig';
+import {
+  FieldLiveStatus,
+  FormValidationSummaryBar,
+} from '../components/FormValidationFeedback';
 import { SessionConflictModal } from '../components/SessionConflictModal';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
@@ -53,6 +57,7 @@ export function LoginPage() {
   const [entornoActual, setEntornoActual] = useState<BackendEnvironmentOption>(() =>
     getEnvironment(),
   );
+  const envioEnCursoRef = useRef(false);
 
   useEffect(() => {
     return subscribeEnvironment((nuevo) => setEntornoActual(nuevo));
@@ -62,34 +67,60 @@ export function LoginPage() {
     return <Navigate to="/" replace />;
   }
 
+  const correoLimpio = correo.trim();
+  const errorCorreoEnVivo =
+    correoLimpio.length === 0
+      ? 'Ingresa tu correo electrónico.'
+      : correoLimpio.length < 6 || correoLimpio.length > 100 || !REGEX_EMAIL.test(correoLimpio)
+        ? 'Formato de correo inválido (ej. usuario@dominio.com, sin espacios).'
+        : null;
+
+  const tieneEspaciosSoloPassword = password.length > 0 && password.trim().length === 0;
+  const errorPasswordEnVivo =
+    password.length === 0
+      ? 'Ingresa tu contraseña.'
+      : tieneEspaciosSoloPassword
+        ? 'La contraseña no puede contener únicamente espacios en blanco.'
+        : /\s/.test(password)
+          ? 'La contraseña no debe contener espacios en blanco.'
+          : null;
+
+  const pendientesLogin = (errorCorreoEnVivo ? 1 : 0) + (errorPasswordEnVivo ? 1 : 0);
+
   const validarCampos = (): string | null => {
-    const correoLimpio = correo.trim();
     if (correoLimpio.length === 0) {
       return 'Ingresa tu correo electrónico.';
     }
     if (correoLimpio.length < 6 || correoLimpio.length > 100 || !REGEX_EMAIL.test(correoLimpio)) {
       return 'Ingresa un correo electrónico válido sin espacios.';
     }
-    if (password.length === 0) {
+    if (password.trim().length === 0) {
       return 'Ingresa tu contraseña.';
+    }
+    if (/\s/.test(password)) {
+      return 'La contraseña no debe contener espacios en blanco.';
     }
     return null;
   };
 
   const ejecutarAutenticacion = async (forzarCierreSesion = false) => {
+    if (cargando || envioEnCursoRef.current) {
+      return;
+    }
     const errorValidacion = validarCampos();
     if (errorValidacion) {
       setErrorFormulario(errorValidacion);
       return;
     }
 
+    envioEnCursoRef.current = true;
     setErrorFormulario(null);
     limpiarAlertaSesion();
 
     try {
       await iniciarPreLogin({
-        correo: correo.trim(),
-        password,
+        correo: correoLimpio,
+        password: password.trim(),
         forzarCierreSesion,
       });
       setConflictoActivo(null);
@@ -110,6 +141,8 @@ export function LoginPage() {
         return;
       }
       setErrorFormulario('No fue posible iniciar sesión. Intenta nuevamente.');
+    } finally {
+      envioEnCursoRef.current = false;
     }
   };
 
@@ -208,10 +241,19 @@ export function LoginPage() {
                 maxLength={100}
                 placeholder="correo@ejemplo.com"
                 value={correo}
-                onChange={(e) => setCorreo(sanitizarSinEspacios(e.target.value, 100))}
+                onChange={(e) => {
+                  setCorreo(sanitizarSinEspacios(e.target.value, 100));
+                  if (errorFormulario) setErrorFormulario(null);
+                }}
                 className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
               />
             </div>
+            <FieldLiveStatus
+              valor={correo}
+              error={errorCorreoEnVivo}
+              ayudaPendiente="ingresa tu correo electrónico sin espacios (6 a 100 caracteres)"
+              ayudaValido="Correo con formato válido"
+            />
           </div>
 
           <div>
@@ -224,9 +266,13 @@ export function LoginPage() {
                 id="password"
                 type={mostrarPassword ? 'text' : 'password'}
                 autoComplete="current-password"
+                maxLength={72}
                 placeholder="Ingresa tu contraseña"
                 value={password}
-                onChange={(e) => setPassword(e.target.value)}
+                onChange={(e) => {
+                  setPassword(sanitizarSinEspacios(e.target.value, 72));
+                  if (errorFormulario) setErrorFormulario(null);
+                }}
                 className="w-full rounded-xl border border-borde bg-white pl-10 pr-11 py-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
               />
               <button
@@ -238,7 +284,18 @@ export function LoginPage() {
                 {mostrarPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
               </button>
             </div>
+            <FieldLiveStatus
+              valor={password}
+              error={errorPasswordEnVivo}
+              ayudaPendiente="ingresa tu contraseña de acceso sin espacios"
+              ayudaValido="Contraseña capturada"
+            />
           </div>
+
+          <FormValidationSummaryBar
+            totalPendientes={pendientesLogin}
+            textoListo="Credenciales completas para solicitar código 2FA."
+          />
 
           {errorFormulario && (
             <div

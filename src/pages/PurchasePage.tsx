@@ -1,4 +1,4 @@
-import { type FormEvent, useMemo, useState } from 'react';
+import { type FormEvent, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -12,6 +12,10 @@ import {
   Shield,
   ShoppingBag,
 } from 'lucide-react';
+import {
+  FieldLiveStatus,
+  FormValidationSummaryBar,
+} from '../components/FormValidationFeedback';
 import { ProductVisualBadge } from '../components/ProductVisualBadge';
 import { PurchaseConfirmModal } from '../components/PurchaseConfirmModal';
 import { PurchaseResultReceiptCard } from '../components/PurchaseResultReceiptCard';
@@ -70,6 +74,7 @@ export function PurchasePage({
   const [errorFormulario, setErrorFormulario] = useState<string | null>(null);
   const [resultadoOperacion, setResultadoOperacion] =
     useState<PurchaseTransactionResult | null>(null);
+  const operacionEnCursoRef = useRef(false);
 
   if (!producto) {
     return (
@@ -98,16 +103,76 @@ export function PurchasePage({
   const saldoActual = sesionActual?.saldoCuenta;
   const precioFijo = producto.precio > 0 && producto.esRecarga;
 
+  const destinoLimpio = destino.trim();
+  const errorDestinoEnVivo = producto.esRecarga
+    ? destinoLimpio.length === 0
+      ? 'Requerido'
+      : !/^[0-9]{10}$/.test(destinoLimpio)
+        ? `Faltan ${10 - destinoLimpio.length} dígitos para completar 10 dígitos.`
+        : REGEX_DIGITOS_REPETIDOS_10.test(destinoLimpio)
+          ? 'No se permite repetir el mismo dígito 10 veces.'
+          : null
+    : destinoLimpio.length === 0
+      ? 'Requerido'
+      : !REGEX_REFERENCIA_SERVICIO.test(destinoLimpio)
+        ? 'Debe tener entre 4 y 40 caracteres alfanuméricos o guión sin espacios.'
+        : null;
+
+  const montoStr = montoTexto.trim();
+  const montoNum = Number.parseFloat(montoStr);
+  const errorMontoEnVivo =
+    montoStr.length === 0
+      ? 'Requerido'
+      : !/^[0-9]+(?:\.[0-9]{1,2})?$/.test(montoStr) || Number.isNaN(montoNum) || montoNum <= 0
+        ? 'Debe ser un importe mayor a $0.00 con máximo 2 decimales.'
+        : precioFijo && Math.abs(montoNum - producto.precio) > 0.01
+          ? `Importe fijo requerido: $${producto.precio.toFixed(2)} MXN.`
+          : saldoActual !== undefined && montoNum > saldoActual
+            ? `Supera tu saldo disponible ($${saldoActual.toFixed(2)} MXN).`
+            : null;
+
+  const cuentaLimpia = cuenta.trim();
+  const errorCuentaEnVivo =
+    cuentaLimpia.length === 0
+      ? 'Requerido'
+      : !REGEX_CUENTA_16.test(cuentaLimpia)
+        ? `Faltan ${16 - cuentaLimpia.length} dígitos para completar 16 dígitos.`
+        : null;
+
+  const codigo2faLimpio = codigo2FA.trim();
+  const errorOtpEnVivo =
+    codigo2faLimpio.length === 0
+      ? 'Requerido'
+      : !/^[0-9]{6}$/.test(codigo2faLimpio)
+        ? `Faltan ${6 - codigo2faLimpio.length} dígitos del código OTP.`
+        : null;
+
+  const pendientesCompra =
+    (errorDestinoEnVivo ? 1 : 0) +
+    (errorMontoEnVivo ? 1 : 0) +
+    (errorCuentaEnVivo ? 1 : 0) +
+    (errorOtpEnVivo ? 1 : 0);
+
   const generarCodigoOtp = async () => {
-    if (cuenta.trim().length === 0) {
+    if (solicitandoOtp || procesando || operacionEnCursoRef.current) {
+      return;
+    }
+    if (cuentaLimpia.length === 0) {
       setErrorFormulario('Ingresa primero el número de cuenta bancaria.');
       return;
     }
+    if (!REGEX_CUENTA_16.test(cuentaLimpia)) {
+      setErrorFormulario(
+        'La cuenta bancaria de cargo debe tener exactamente 16 dígitos numéricos.',
+      );
+      return;
+    }
 
+    operacionEnCursoRef.current = true;
     setSolicitandoOtp(true);
     setErrorFormulario(null);
     try {
-      const resultado = await service.solicitarReto2FAParaCompra(cuenta);
+      const resultado = await service.solicitarReto2FAParaCompra(cuentaLimpia);
       setCorreoEnviadoOtp(resultado.correoEnviado);
       setCorreoDestinoOtp(resultado.correoDestinoEnmascarado ?? null);
       if (resultado.codigoOtp.trim().length > 0) {
@@ -124,11 +189,11 @@ export function PurchasePage({
       );
     } finally {
       setSolicitandoOtp(false);
+      operacionEnCursoRef.current = false;
     }
   };
 
   const validarFormulario = (): string | null => {
-    const destinoLimpio = destino.trim();
     if (destinoLimpio.length === 0) {
       return producto.esRecarga
         ? 'Ingresa el número telefónico de 10 dígitos.'
@@ -144,28 +209,25 @@ export function PurchasePage({
       return 'La referencia debe contener de 4 a 40 caracteres alfanuméricos o guión sin espacios.';
     }
 
-    const montoStr = montoTexto.trim();
-    const monto = Number.parseFloat(montoStr);
-    if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(montoStr) || Number.isNaN(monto) || monto <= 0) {
+    if (!/^[0-9]+(?:\.[0-9]{1,2})?$/.test(montoStr) || Number.isNaN(montoNum) || montoNum <= 0) {
       return 'Ingresa un monto válido mayor a $0.00.';
     }
-    if (precioFijo && Math.abs(monto - producto.precio) > 0.01) {
+    if (precioFijo && Math.abs(montoNum - producto.precio) > 0.01) {
       return `El monto para este paquete es fijo de $${producto.precio.toFixed(2)}.`;
     }
-    if (saldoActual !== undefined && monto > saldoActual) {
+    if (saldoActual !== undefined && montoNum > saldoActual) {
       return `Saldo insuficiente en la cuenta ($${saldoActual.toFixed(2)} disponibles).`;
     }
-    const cuentaLimpia = cuenta.trim();
     if (cuentaLimpia.length === 0) {
       return 'Ingresa el número de cuenta bancaria.';
     }
     if (!REGEX_CUENTA_16.test(cuentaLimpia)) {
       return 'La cuenta bancaria de cargo debe tener exactamente 16 dígitos numéricos.';
     }
-    if (codigo2FA.trim().length === 0) {
+    if (codigo2faLimpio.length === 0) {
       return 'Solicita e ingresa el código 2FA de 6 dígitos para autorizar la compra.';
     }
-    if (!/^[0-9]{6}$/.test(codigo2FA.trim())) {
+    if (!/^[0-9]{6}$/.test(codigo2faLimpio)) {
       return 'El código 2FA debe contener exactamente 6 dígitos numéricos.';
     }
     return null;
@@ -173,6 +235,9 @@ export function PurchasePage({
 
   const manejarContinuar = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (procesando || operacionEnCursoRef.current) {
+      return;
+    }
     const error = validarFormulario();
     if (error) {
       setErrorFormulario(error);
@@ -183,7 +248,18 @@ export function PurchasePage({
   };
 
   const ejecutarCompraConfirmada = async () => {
-    const monto = Number.parseFloat(montoTexto.trim());
+    if (procesando || operacionEnCursoRef.current) {
+      return;
+    }
+    const error = validarFormulario();
+    if (error) {
+      setModalConfirmarAbierto(false);
+      setErrorFormulario(error);
+      return;
+    }
+
+    operacionEnCursoRef.current = true;
+    const monto = Number.parseFloat(montoStr);
     setModalConfirmarAbierto(false);
     setProcesando(true);
     setErrorFormulario(null);
@@ -191,10 +267,10 @@ export function PurchasePage({
     try {
       const resultado = await service.procesarCompra({
         producto,
-        numeroCuenta: cuenta.trim(),
+        numeroCuenta: cuentaLimpia,
         monto,
-        destino: destino.trim(),
-        codigo2FA: codigo2FA.trim(),
+        destino: destinoLimpio,
+        codigo2FA: codigo2faLimpio,
         simular,
       });
 
@@ -209,6 +285,7 @@ export function PurchasePage({
       setErrorFormulario('No fue posible completar la transacción. Intenta nuevamente.');
     } finally {
       setProcesando(false);
+      operacionEnCursoRef.current = false;
     }
   };
 
@@ -283,16 +360,27 @@ export function PurchasePage({
                 maxLength={producto.esRecarga ? 10 : 40}
                 placeholder={producto.esRecarga ? '5512345678' : 'Referencia de recibo sin espacios'}
                 value={destino}
-                onChange={(e) =>
+                onChange={(e) => {
                   setDestino(
                     producto.esRecarga
                       ? sanitizarSoloDigitos(e.target.value, 10)
                       : sanitizarReferenciaServicio(e.target.value),
-                  )
-                }
+                  );
+                  if (errorFormulario) setErrorFormulario(null);
+                }}
                 className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
               />
             </div>
+            <FieldLiveStatus
+              valor={destino}
+              error={errorDestinoEnVivo}
+              ayudaPendiente={
+                producto.esRecarga
+                  ? '10 dígitos numéricos del celular sin espacios'
+                  : '4 a 40 caracteres alfanuméricos de referencia'
+              }
+              ayudaValido={producto.esRecarga ? 'Número de 10 dígitos válido' : 'Referencia válida'}
+            />
           </div>
 
           <div>
@@ -306,10 +394,19 @@ export function PurchasePage({
                 type="text"
                 inputMode="decimal"
                 value={montoTexto}
-                onChange={(e) => setMontoTexto(sanitizarDecimalPositivo(e.target.value))}
+                onChange={(e) => {
+                  setMontoTexto(sanitizarDecimalPositivo(e.target.value));
+                  if (errorFormulario) setErrorFormulario(null);
+                }}
                 className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
               />
             </div>
+            <FieldLiveStatus
+              valor={montoTexto}
+              error={errorMontoEnVivo}
+              ayudaPendiente="importe positivo en MXN con hasta 2 decimales"
+              ayudaValido="Importe verificado"
+            />
           </div>
 
           <div>
@@ -325,10 +422,19 @@ export function PurchasePage({
                 minLength={16}
                 maxLength={16}
                 value={cuenta}
-                onChange={(e) => setCuenta(sanitizarSoloDigitos(e.target.value, 16))}
+                onChange={(e) => {
+                  setCuenta(sanitizarSoloDigitos(e.target.value, 16));
+                  if (errorFormulario) setErrorFormulario(null);
+                }}
                 className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
               />
             </div>
+            <FieldLiveStatus
+              valor={cuenta}
+              error={errorCuentaEnVivo}
+              ayudaPendiente="16 dígitos numéricos de la cuenta de cargo"
+              ayudaValido="Cuenta de 16 dígitos válida"
+            />
           </div>
 
           <div>
@@ -348,9 +454,10 @@ export function PurchasePage({
                   maxLength={6}
                   placeholder="Ingresa el código de 6 dígitos"
                   value={codigo2FA}
-                  onChange={(e) =>
-                    setCodigo2FA(e.target.value.replace(/[^0-9]/g, '').slice(0, 6))
-                  }
+                  onChange={(e) => {
+                    setCodigo2FA(e.target.value.replace(/[^0-9]/g, '').slice(0, 6));
+                    if (errorFormulario) setErrorFormulario(null);
+                  }}
                   className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
                 />
               </div>
@@ -364,6 +471,12 @@ export function PurchasePage({
                 <span>{solicitandoOtp ? 'Generando...' : 'Generar OTP'}</span>
               </button>
             </div>
+            <FieldLiveStatus
+              valor={codigo2FA}
+              error={errorOtpEnVivo}
+              ayudaPendiente="código OTP de 6 dígitos para autorizar el cargo"
+              ayudaValido="Código OTP de 6 dígitos completo"
+            />
             {otpGenerado && (
               <p className="mt-2 flex items-center gap-1.5 text-xs font-semibold text-emerald-700">
                 <CheckCircle2 className="w-4 h-4 shrink-0" />
@@ -401,6 +514,11 @@ export function PurchasePage({
             </div>
           </label>
 
+          <FormValidationSummaryBar
+            totalPendientes={pendientesCompra}
+            textoListo="Datos de operación y código 2FA completos para confirmar compra."
+          />
+
           {errorFormulario && (
             <div
               role="alert"
@@ -424,9 +542,9 @@ export function PurchasePage({
       <PurchaseConfirmModal
         abierto={modalConfirmarAbierto}
         producto={producto}
-        destino={destino.trim()}
-        cuenta={cuenta.trim()}
-        monto={Number.parseFloat(montoTexto.trim()) || 0}
+        destino={destinoLimpio}
+        cuenta={cuentaLimpia}
+        monto={Number.parseFloat(montoStr) || 0}
         procesando={procesando}
         onCancel={() => setModalConfirmarAbierto(false)}
         onConfirm={() => void ejecutarCompraConfirmada()}

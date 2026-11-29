@@ -99,6 +99,26 @@ export function crearFiltrosCuentasIniciales(): FiltroBusquedaCuentas {
 }
 
 export function validarFiltrosClientes(filtros: FiltroBusquedaClientes): string | null {
+  const nombre = filtros.nombre.trim();
+  if (nombre.length > 0 && nombre.length < 2) {
+    return 'El filtro de nombre debe contener al menos 2 letras.';
+  }
+  const curp = filtros.curp.trim();
+  if (curp.length > 0 && !/^[A-Za-z0-9]{3,18}$/.test(curp)) {
+    return 'El filtro CURP debe tener entre 3 y 18 caracteres alfanuméricos sin espacios.';
+  }
+  const rfc = filtros.rfc.trim();
+  if (rfc.length > 0 && !/^[A-Za-z0-9&Ññ]{3,13}$/.test(rfc)) {
+    return 'El filtro RFC debe tener entre 3 y 13 caracteres válidos sin espacios.';
+  }
+  const correo = filtros.correo.trim();
+  if (correo.length > 0 && (/\s/.test(correo) || correo.length < 3)) {
+    return 'El filtro de correo debe tener al menos 3 caracteres sin espacios.';
+  }
+  const cuenta = filtros.numeroCuenta.trim();
+  if (cuenta.length > 0 && !/^[0-9]{4,16}$/.test(cuenta)) {
+    return 'El filtro de cuenta debe contener entre 4 y 16 dígitos numéricos.';
+  }
   if (
     filtros.clienteId.trim().length > 0 &&
     (!/^[0-9]+$/.test(filtros.clienteId.trim()) || Number(filtros.clienteId.trim()) <= 0)
@@ -113,6 +133,26 @@ export function validarFiltrosClientes(filtros: FiltroBusquedaClientes): string 
     return 'La fecha inicial de registro no puede ser posterior a la fecha final.';
   }
   return null;
+}
+
+export function validarFiltrosCuentas(filtros: FiltroBusquedaCuentas): string | null {
+  const cuenta = filtros.numeroCuenta.trim();
+  if (cuenta.length > 0 && !/^[0-9]{4,16}$/.test(cuenta)) {
+    return 'El número de cuenta a buscar debe contener entre 4 y 16 dígitos numéricos.';
+  }
+  const idTexto = filtros.clienteId.trim();
+  if (idTexto.length > 0 && (!/^[0-9]+$/.test(idTexto) || Number(idTexto) <= 0)) {
+    return 'El ID de cliente para cuentas debe ser un entero positivo.';
+  }
+  return null;
+}
+
+export function serializarFiltrosClientes(filtros: FiltroBusquedaClientes): string {
+  return JSON.stringify(toBuscarClientesPayload(filtros));
+}
+
+export function serializarFiltrosCuentas(filtros: FiltroBusquedaCuentas): string {
+  return JSON.stringify(toBuscarCuentasPayload(filtros));
 }
 
 export function toBuscarClientesPayload(filtros: FiltroBusquedaClientes): Record<string, unknown> {

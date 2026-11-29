@@ -552,3 +552,12 @@ export function construirNombreCompleto(perfil: DatosClienteBase): string {
     .filter((p) => p.length > 0)
     .join(' ');
 }
+
+export function tieneCambiosClienteBase(
+  actual: DatosClienteBase,
+  original: DatosClienteBase,
+): boolean {
+  const pActual = toActualizarClientePayload(actual);
+  const pOriginal = toActualizarClientePayload(original);
+  return JSON.stringify(pActual) !== JSON.stringify(pOriginal);
+}

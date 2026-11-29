@@ -1,4 +1,4 @@
-import { type FormEvent, useCallback, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
@@ -14,6 +14,11 @@ import {
   X,
 } from 'lucide-react';
 import { BbvaClientCard } from '../components/BbvaClientCard';
+import {
+  FieldLiveStatus,
+  FormValidationSummaryBar,
+  PasswordLiveChecklist,
+} from '../components/FormValidationFeedback';
 import { useSession } from '../context/SessionContext';
 import { ApiException } from '../core/network/apiClient';
 import { esUsuarioEjecutivo } from '../models/auth';
@@ -31,6 +36,7 @@ import {
   sanitizarSoloLetras,
   sanitizarTextoEmpresa,
   sanitizarTextoOcupacion,
+  tieneCambiosClienteBase,
   validarCamposClienteBase,
 } from '../models/cliente';
 import { ClienteService } from '../services/clienteService';
@@ -63,13 +69,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
   );
 
   const [perfil, setPerfil] = useState<ClientePerfil | null>(null);
+  const [perfilOriginal, setPerfilOriginal] = useState<ClientePerfil | null>(null);
   const [cargandoPerfil, setCargandoPerfil] = useState(true);
   const [errorCarga, setErrorCarga] = useState<string | null>(null);
 
   const [guardandoPerfil, setGuardandoPerfil] = useState(false);
-  const [erroresCampos, setErroresCampos] = useState<Record<string, string>>({});
+  const [intentoGuardarPerfil, setIntentoGuardarPerfil] = useState(false);
   const [errorPerfil, setErrorPerfil] = useState<string | null>(null);
   const [exitoPerfil, setExitoPerfil] = useState<string | null>(null);
+  const guardandoPerfilRef = useRef(false);
 
   const [passwordActual, setPasswordActual] = useState('');
   const [passwordNueva, setPasswordNueva] = useState('');
@@ -77,11 +85,22 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
   const [guardandoPassword, setGuardandoPassword] = useState(false);
   const [errorPassword, setErrorPassword] = useState<string | null>(null);
   const [exitoPassword, setExitoPassword] = useState<string | null>(null);
+  const guardandoPasswordRef = useRef(false);
 
   const [modalBajaAbierto, setModalBajaAbierto] = useState(false);
   const [confirmacionBajaTexto, setConfirmacionBajaTexto] = useState('');
   const [procesandoBaja, setProcesandoBaja] = useState(false);
   const [errorBaja, setErrorBaja] = useState<string | null>(null);
+
+  const erroresEnVivo = useMemo(
+    () => (perfil ? validarCamposClienteBase(perfil) : {}),
+    [perfil],
+  );
+  const totalPendientesPerfil = Object.keys(erroresEnVivo).length;
+  const hayCambiosPerfil = useMemo(
+    () => (perfil && perfilOriginal ? tieneCambiosClienteBase(perfil, perfilOriginal) : false),
+    [perfil, perfilOriginal],
+  );
 
   const cargarPerfil = useCallback(async () => {
     setCargandoPerfil(true);
@@ -100,7 +119,8 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
       }
       const datos = await service.consultarPerfil(clienteId);
       setPerfil(datos);
-      setErroresCampos({});
+      setPerfilOriginal(datos);
+      setIntentoGuardarPerfil(false);
     } catch (error) {
       if (error instanceof ApiException && error.statusCode === 401) {
         return;
@@ -119,18 +139,10 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
     void cargarPerfil();
   }, [cargarPerfil]);
 
-  const limpiarErrorCampo = (clave: string) => {
-    setErroresCampos((prev) => {
-      if (!prev[clave]) return prev;
-      const copia = { ...prev };
-      delete copia[clave];
-      return copia;
-    });
-  };
-
   const actualizarCampo = <K extends keyof ClientePerfil>(campo: K, valor: ClientePerfil[K]) => {
     setPerfil((prev) => (prev ? { ...prev, [campo]: valor } : prev));
-    limpiarErrorCampo(String(campo));
+    if (errorPerfil) setErrorPerfil(null);
+    if (exitoPerfil) setExitoPerfil(null);
   };
 
   const actualizarDomicilio = (
@@ -140,35 +152,47 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
     setPerfil((prev) =>
       prev ? { ...prev, domicilio: { ...prev.domicilio, [campo]: valor } } : prev,
     );
-    limpiarErrorCampo(`domicilio.${String(campo)}`);
+    if (errorPerfil) setErrorPerfil(null);
+    if (exitoPerfil) setExitoPerfil(null);
   };
 
-  const renderError = (clave: string) => {
-    const msg = erroresCampos[clave];
-    if (!msg) return null;
-    return <p className="text-[11px] font-medium text-red-600 mt-1">{msg}</p>;
+  const tieneErrorVisual = (clave: string, valor: string): boolean => {
+    const err = erroresEnVivo[clave];
+    if (!err) return false;
+    return valor.trim().length > 0 || intentoGuardarPerfil;
   };
 
   const manejarGuardarPerfil = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!perfil) return;
+    if (!perfil || guardandoPerfil || guardandoPerfilRef.current) return;
 
+    setIntentoGuardarPerfil(true);
     setErrorPerfil(null);
     setExitoPerfil(null);
 
     const errores = validarCamposClienteBase(perfil);
-    const primerError = Object.values(errores)[0];
-    if (primerError) {
-      setErroresCampos(errores);
-      setErrorPerfil(primerError);
+    const listaErrores = Object.values(errores);
+    if (listaErrores.length > 0) {
+      setErrorPerfil(
+        `Corrige los ${listaErrores.length} campos con observaciones antes de actualizar tu perfil.`,
+      );
       return;
     }
 
-    setErroresCampos({});
+    if (perfilOriginal && !tieneCambiosClienteBase(perfil, perfilOriginal)) {
+      setErrorPerfil(
+        'No realizaste modificaciones respecto a tus datos actuales; no se envió ninguna petición innecesaria.',
+      );
+      return;
+    }
+
+    guardandoPerfilRef.current = true;
     setGuardandoPerfil(true);
     try {
       const actualizado = await service.actualizarPerfil(perfil.id, perfil);
       setPerfil(actualizado);
+      setPerfilOriginal(actualizado);
+      setIntentoGuardarPerfil(false);
       actualizarPerfilLocal({
         nombreCliente: construirNombreCompleto(actualizado),
         correo: actualizado.correo,
@@ -185,16 +209,51 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
       );
     } finally {
       setGuardandoPerfil(false);
+      guardandoPerfilRef.current = false;
     }
   };
 
+  const errorPassActualEnVivo =
+    passwordActual.length === 0
+      ? 'Requerido'
+      : passwordActual.trim().length === 0 || /\s/.test(passwordActual)
+        ? 'No puede contener espacios en blanco.'
+        : null;
+
+  const errorPassNuevaEnVivo =
+    passwordNueva.length === 0
+      ? 'Requerido'
+      : !REGEX_PASSWORD_SEGURA.test(passwordNueva)
+        ? 'Completa los requisitos de seguridad de 8 a 12 caracteres.'
+        : passwordActual.trim().length > 0 && passwordNueva === passwordActual
+          ? 'Debe ser distinta a tu contraseña actual.'
+          : null;
+
+  const errorConfirmarPassEnVivo =
+    confirmarPassword.length === 0
+      ? 'Requerido'
+      : passwordNueva !== confirmarPassword
+        ? 'Aún no coincide con la nueva contraseña.'
+        : null;
+
+  const pendientesPassword =
+    (errorPassActualEnVivo ? 1 : 0) +
+    (errorPassNuevaEnVivo ? 1 : 0) +
+    (errorConfirmarPassEnVivo ? 1 : 0);
+
   const manejarCambiarPassword = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (guardandoPassword || guardandoPasswordRef.current) return;
+
     setErrorPassword(null);
     setExitoPassword(null);
 
     if (passwordActual.trim().length === 0) {
       setErrorPassword('Ingresa tu contraseña actual.');
+      return;
+    }
+    if (/\s/.test(passwordActual)) {
+      setErrorPassword('La contraseña actual no debe contener espacios en blanco.');
       return;
     }
     if (!REGEX_PASSWORD_SEGURA.test(passwordNueva)) {
@@ -212,6 +271,7 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
       return;
     }
 
+    guardandoPasswordRef.current = true;
     setGuardandoPassword(true);
     try {
       let usuarioId = sesionActual?.usuarioId;
@@ -228,7 +288,7 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
 
       const mensaje = await service.cambiarPassword({
         usuarioId,
-        passwordActual,
+        passwordActual: passwordActual.trim(),
         passwordNueva,
       });
       setPasswordActual('');
@@ -246,6 +306,7 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
       );
     } finally {
       setGuardandoPassword(false);
+      guardandoPasswordRef.current = false;
     }
   };
 
@@ -355,9 +416,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={50}
               value={perfil.primerNombre}
               onChange={(e) => actualizarCampo('primerNombre', sanitizarSoloLetras(e.target.value, 50))}
-              className={claseInput(Boolean(erroresCampos.primerNombre))}
+              className={claseInput(tieneErrorVisual('primerNombre', perfil.primerNombre))}
             />
-            {renderError('primerNombre')}
+            <FieldLiveStatus
+              valor={perfil.primerNombre}
+              error={erroresEnVivo.primerNombre}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 50 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -370,9 +437,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={50}
               value={perfil.segundoNombre}
               onChange={(e) => actualizarCampo('segundoNombre', sanitizarSoloLetras(e.target.value, 50))}
-              className={claseInput(Boolean(erroresCampos.segundoNombre))}
+              className={claseInput(tieneErrorVisual('segundoNombre', perfil.segundoNombre))}
             />
-            {renderError('segundoNombre')}
+            <FieldLiveStatus
+              valor={perfil.segundoNombre}
+              error={erroresEnVivo.segundoNombre}
+              requerido={false}
+              ayudaPendiente="3 a 50 letras si aplica"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -386,9 +459,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={50}
               value={perfil.apellidoPaterno}
               onChange={(e) => actualizarCampo('apellidoPaterno', sanitizarSoloLetras(e.target.value, 50))}
-              className={claseInput(Boolean(erroresCampos.apellidoPaterno))}
+              className={claseInput(tieneErrorVisual('apellidoPaterno', perfil.apellidoPaterno))}
             />
-            {renderError('apellidoPaterno')}
+            <FieldLiveStatus
+              valor={perfil.apellidoPaterno}
+              error={erroresEnVivo.apellidoPaterno}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 50 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -402,9 +481,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={50}
               value={perfil.apellidoMaterno}
               onChange={(e) => actualizarCampo('apellidoMaterno', sanitizarSoloLetras(e.target.value, 50))}
-              className={claseInput(Boolean(erroresCampos.apellidoMaterno))}
+              className={claseInput(tieneErrorVisual('apellidoMaterno', perfil.apellidoMaterno))}
             />
-            {renderError('apellidoMaterno')}
+            <FieldLiveStatus
+              valor={perfil.apellidoMaterno}
+              error={erroresEnVivo.apellidoMaterno}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 50 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -418,9 +503,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={100}
               value={perfil.correo}
               onChange={(e) => actualizarCampo('correo', sanitizarSinEspacios(e.target.value, 100))}
-              className={claseInput(Boolean(erroresCampos.correo))}
+              className={claseInput(tieneErrorVisual('correo', perfil.correo))}
             />
-            {renderError('correo')}
+            <FieldLiveStatus
+              valor={perfil.correo}
+              error={erroresEnVivo.correo}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="correo válido sin espacios"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -435,9 +526,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={10}
               value={perfil.telefonoMovil}
               onChange={(e) => actualizarCampo('telefonoMovil', sanitizarSoloDigitos(e.target.value, 10))}
-              className={claseInput(Boolean(erroresCampos.telefonoMovil))}
+              className={claseInput(tieneErrorVisual('telefonoMovil', perfil.telefonoMovil))}
             />
-            {renderError('telefonoMovil')}
+            <FieldLiveStatus
+              valor={perfil.telefonoMovil}
+              error={erroresEnVivo.telefonoMovil}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="10 dígitos numéricos"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -453,9 +550,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               onChange={(e) =>
                 actualizarCampo('telefonoAlternativo', sanitizarSoloDigitos(e.target.value, 10))
               }
-              className={claseInput(Boolean(erroresCampos.telefonoAlternativo))}
+              className={claseInput(tieneErrorVisual('telefonoAlternativo', perfil.telefonoAlternativo))}
             />
-            {renderError('telefonoAlternativo')}
+            <FieldLiveStatus
+              valor={perfil.telefonoAlternativo}
+              error={erroresEnVivo.telefonoAlternativo}
+              requerido={false}
+              ayudaPendiente="10 dígitos distintos al móvil"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -467,9 +570,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               type="date"
               value={perfil.fechaNacimiento}
               onChange={(e) => actualizarCampo('fechaNacimiento', e.target.value)}
-              className={claseInput(Boolean(erroresCampos.fechaNacimiento))}
+              className={claseInput(tieneErrorVisual('fechaNacimiento', perfil.fechaNacimiento))}
             />
-            {renderError('fechaNacimiento')}
+            <FieldLiveStatus
+              valor={perfil.fechaNacimiento}
+              error={erroresEnVivo.fechaNacimiento}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="edad de 18 a 120 años"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -482,9 +591,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={20}
               value={perfil.sexo}
               onChange={(e) => actualizarCampo('sexo', sanitizarSoloLetras(e.target.value, 20))}
-              className={claseInput(Boolean(erroresCampos.sexo))}
+              className={claseInput(tieneErrorVisual('sexo', perfil.sexo))}
             />
-            {renderError('sexo')}
+            <FieldLiveStatus
+              valor={perfil.sexo}
+              error={erroresEnVivo.sexo}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="solo letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -498,9 +613,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={30}
               value={perfil.estadoCivil}
               onChange={(e) => actualizarCampo('estadoCivil', sanitizarSoloLetras(e.target.value, 30))}
-              className={claseInput(Boolean(erroresCampos.estadoCivil))}
+              className={claseInput(tieneErrorVisual('estadoCivil', perfil.estadoCivil))}
             />
-            {renderError('estadoCivil')}
+            <FieldLiveStatus
+              valor={perfil.estadoCivil}
+              error={erroresEnVivo.estadoCivil}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 30 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -514,9 +635,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={40}
               value={perfil.nacionalidad}
               onChange={(e) => actualizarCampo('nacionalidad', sanitizarSoloLetras(e.target.value, 40))}
-              className={claseInput(Boolean(erroresCampos.nacionalidad))}
+              className={claseInput(tieneErrorVisual('nacionalidad', perfil.nacionalidad))}
             />
-            {renderError('nacionalidad')}
+            <FieldLiveStatus
+              valor={perfil.nacionalidad}
+              error={erroresEnVivo.nacionalidad}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 40 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -529,9 +656,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               inputMode="decimal"
               value={perfil.ingresoMensual}
               onChange={(e) => actualizarCampo('ingresoMensual', sanitizarDecimalPositivo(e.target.value))}
-              className={claseInput(Boolean(erroresCampos.ingresoMensual))}
+              className={claseInput(tieneErrorVisual('ingresoMensual', perfil.ingresoMensual))}
             />
-            {renderError('ingresoMensual')}
+            <FieldLiveStatus
+              valor={perfil.ingresoMensual}
+              error={erroresEnVivo.ingresoMensual}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="monto positivo hasta 2 decimales"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div className="sm:col-span-2">
@@ -545,9 +678,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={80}
               value={perfil.ocupacion}
               onChange={(e) => actualizarCampo('ocupacion', sanitizarTextoOcupacion(e.target.value))}
-              className={claseInput(Boolean(erroresCampos.ocupacion))}
+              className={claseInput(tieneErrorVisual('ocupacion', perfil.ocupacion))}
             />
-            {renderError('ocupacion')}
+            <FieldLiveStatus
+              valor={perfil.ocupacion}
+              error={erroresEnVivo.ocupacion}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 80 letras sin números"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div className="sm:col-span-2">
@@ -561,9 +700,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={100}
               value={perfil.empresa}
               onChange={(e) => actualizarCampo('empresa', sanitizarTextoEmpresa(e.target.value))}
-              className={claseInput(Boolean(erroresCampos.empresa))}
+              className={claseInput(tieneErrorVisual('empresa', perfil.empresa))}
             />
-            {renderError('empresa')}
+            <FieldLiveStatus
+              valor={perfil.empresa}
+              error={erroresEnVivo.empresa}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="2 a 100 caracteres"
+              ayudaValido="Válido"
+            />
           </div>
         </div>
 
@@ -584,9 +729,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={100}
               value={perfil.domicilio.calle}
               onChange={(e) => actualizarDomicilio('calle', sanitizarCalle(e.target.value))}
-              className={claseInput(Boolean(erroresCampos['domicilio.calle']))}
+              className={claseInput(tieneErrorVisual('domicilio.calle', perfil.domicilio.calle))}
             />
-            {renderError('domicilio.calle')}
+            <FieldLiveStatus
+              valor={perfil.domicilio.calle}
+              error={erroresEnVivo['domicilio.calle']}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 100 caracteres"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -602,9 +753,17 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               onChange={(e) =>
                 actualizarDomicilio('numeroExterior', sanitizarNumeroDomicilio(e.target.value))
               }
-              className={claseInput(Boolean(erroresCampos['domicilio.numeroExterior']))}
+              className={claseInput(
+                tieneErrorVisual('domicilio.numeroExterior', perfil.domicilio.numeroExterior),
+              )}
             />
-            {renderError('domicilio.numeroExterior')}
+            <FieldLiveStatus
+              valor={perfil.domicilio.numeroExterior}
+              error={erroresEnVivo['domicilio.numeroExterior']}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="1 a 20 caracteres sin espacios"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -619,9 +778,17 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               onChange={(e) =>
                 actualizarDomicilio('numeroInterior', sanitizarNumeroDomicilio(e.target.value))
               }
-              className={claseInput(Boolean(erroresCampos['domicilio.numeroInterior']))}
+              className={claseInput(
+                tieneErrorVisual('domicilio.numeroInterior', perfil.domicilio.numeroInterior),
+              )}
             />
-            {renderError('domicilio.numeroInterior')}
+            <FieldLiveStatus
+              valor={perfil.domicilio.numeroInterior}
+              error={erroresEnVivo['domicilio.numeroInterior']}
+              requerido={false}
+              ayudaPendiente="máx. 20 sin espacios"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -635,9 +802,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={80}
               value={perfil.domicilio.colonia}
               onChange={(e) => actualizarDomicilio('colonia', sanitizarColonia(e.target.value))}
-              className={claseInput(Boolean(erroresCampos['domicilio.colonia']))}
+              className={claseInput(tieneErrorVisual('domicilio.colonia', perfil.domicilio.colonia))}
             />
-            {renderError('domicilio.colonia')}
+            <FieldLiveStatus
+              valor={perfil.domicilio.colonia}
+              error={erroresEnVivo['domicilio.colonia']}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 80 caracteres"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -651,9 +824,17 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={80}
               value={perfil.domicilio.municipio}
               onChange={(e) => actualizarDomicilio('municipio', sanitizarLugar(e.target.value, 80))}
-              className={claseInput(Boolean(erroresCampos['domicilio.municipio']))}
+              className={claseInput(
+                tieneErrorVisual('domicilio.municipio', perfil.domicilio.municipio),
+              )}
             />
-            {renderError('domicilio.municipio')}
+            <FieldLiveStatus
+              valor={perfil.domicilio.municipio}
+              error={erroresEnVivo['domicilio.municipio']}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="3 a 80 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div>
@@ -667,9 +848,15 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               maxLength={60}
               value={perfil.domicilio.estado}
               onChange={(e) => actualizarDomicilio('estado', sanitizarLugar(e.target.value, 60))}
-              className={claseInput(Boolean(erroresCampos['domicilio.estado']))}
+              className={claseInput(tieneErrorVisual('domicilio.estado', perfil.domicilio.estado))}
             />
-            {renderError('domicilio.estado')}
+            <FieldLiveStatus
+              valor={perfil.domicilio.estado}
+              error={erroresEnVivo['domicilio.estado']}
+              mostrarErrorVacio={intentoGuardarPerfil}
+              ayudaPendiente="2 a 60 letras"
+              ayudaValido="Válido"
+            />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
@@ -687,9 +874,17 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
                 onChange={(e) =>
                   actualizarDomicilio('codigoPostal', sanitizarSoloDigitos(e.target.value, 5))
                 }
-                className={claseInput(Boolean(erroresCampos['domicilio.codigoPostal']))}
+                className={claseInput(
+                  tieneErrorVisual('domicilio.codigoPostal', perfil.domicilio.codigoPostal),
+                )}
               />
-              {renderError('domicilio.codigoPostal')}
+              <FieldLiveStatus
+                valor={perfil.domicilio.codigoPostal}
+                error={erroresEnVivo['domicilio.codigoPostal']}
+                mostrarErrorVacio={intentoGuardarPerfil}
+                ayudaPendiente="5 dígitos"
+                ayudaValido="Válido"
+              />
             </div>
 
             <div>
@@ -703,12 +898,24 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
                 maxLength={50}
                 value={perfil.domicilio.pais}
                 onChange={(e) => actualizarDomicilio('pais', sanitizarSoloLetras(e.target.value, 50))}
-                className={claseInput(Boolean(erroresCampos['domicilio.pais']))}
+                className={claseInput(tieneErrorVisual('domicilio.pais', perfil.domicilio.pais))}
               />
-              {renderError('domicilio.pais')}
+              <FieldLiveStatus
+                valor={perfil.domicilio.pais}
+                error={erroresEnVivo['domicilio.pais']}
+                mostrarErrorVacio={intentoGuardarPerfil}
+                ayudaPendiente="3 a 50 letras"
+                ayudaValido="Válido"
+              />
             </div>
           </div>
         </div>
+
+        <FormValidationSummaryBar
+          totalPendientes={totalPendientesPerfil}
+          sinCambios={!hayCambiosPerfil}
+          textoListo="Cambios válidos y listos para guardarse en tu perfil."
+        />
 
         {errorPerfil && (
           <div
@@ -762,8 +969,17 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               type="password"
               maxLength={72}
               value={passwordActual}
-              onChange={(e) => setPasswordActual(e.target.value)}
-              className={claseInput(false)}
+              onChange={(e) => {
+                setPasswordActual(sanitizarSinEspacios(e.target.value, 72));
+                if (errorPassword) setErrorPassword(null);
+              }}
+              className={claseInput(passwordActual.length > 0 && Boolean(errorPassActualEnVivo))}
+            />
+            <FieldLiveStatus
+              valor={passwordActual}
+              error={errorPassActualEnVivo}
+              ayudaPendiente="ingresa tu contraseña vigente sin espacios"
+              ayudaValido="Contraseña actual capturada"
             />
           </div>
 
@@ -777,12 +993,18 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               minLength={8}
               maxLength={12}
               value={passwordNueva}
-              onChange={(e) => setPasswordNueva(sanitizarSinEspacios(e.target.value, 12))}
-              className={claseInput(false)}
+              onChange={(e) => {
+                setPasswordNueva(sanitizarSinEspacios(e.target.value, 12));
+                if (errorPassword) setErrorPassword(null);
+              }}
+              className={claseInput(passwordNueva.length > 0 && Boolean(errorPassNuevaEnVivo))}
             />
-            <p className="text-[11px] text-slate-500 mt-1">
-              8 a 12 caracteres sin espacios con mayúscula, minúscula, número y símbolo.
-            </p>
+            <FieldLiveStatus
+              valor={passwordNueva}
+              error={errorPassNuevaEnVivo}
+              ayudaPendiente="8 a 12 caracteres seguros sin espacios"
+              ayudaValido="Nueva contraseña segura válida"
+            />
           </div>
 
           <div>
@@ -795,10 +1017,32 @@ export function AccountProfilePage({ clienteServiceOverride }: AccountProfilePag
               minLength={8}
               maxLength={12}
               value={confirmarPassword}
-              onChange={(e) => setConfirmarPassword(sanitizarSinEspacios(e.target.value, 12))}
-              className={claseInput(false)}
+              onChange={(e) => {
+                setConfirmarPassword(sanitizarSinEspacios(e.target.value, 12));
+                if (errorPassword) setErrorPassword(null);
+              }}
+              className={claseInput(
+                confirmarPassword.length > 0 && Boolean(errorConfirmarPassEnVivo),
+              )}
+            />
+            <FieldLiveStatus
+              valor={confirmarPassword}
+              error={errorConfirmarPassEnVivo}
+              ayudaPendiente="repite la nueva contraseña"
+              ayudaValido="Confirmación idéntica"
             />
           </div>
+
+          <PasswordLiveChecklist
+            password={passwordNueva}
+            confirmarPassword={confirmarPassword}
+            passwordActualParaComparar={passwordActual}
+          />
+
+          <FormValidationSummaryBar
+            totalPendientes={pendientesPassword}
+            textoListo="Contraseña nueva validada y lista para actualizarse."
+          />
 
           {errorPassword && (
             <div
