@@ -256,11 +256,10 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
     expect(cuentaInput).toHaveValue('9941467045485002');
 
     const montoInput = screen.getByLabelText(/Importe de la operación \(MXN\)/i);
-    await user.clear(montoInput);
+    expect(montoInput).toHaveAttribute('readonly');
+    expect(montoInput).toHaveValue('50.00');
     await user.type(montoInput, '5000');
-    expect(
-      screen.getByText(/Importe fijo requerido: \$50\.00 MXN\./i),
-    ).toBeInTheDocument();
+    expect(montoInput).toHaveValue('50.00');
 
     await user.click(screen.getByRole('button', { name: /Generar OTP/i }));
     expect(fetchMock).not.toHaveBeenCalled();

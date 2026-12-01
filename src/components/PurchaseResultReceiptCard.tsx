@@ -208,6 +208,14 @@ export function PurchaseResultReceiptCard({
             </button>
           </div>
         )}
+        {resultado.legend && resultado.legend.trim().length > 0 && (
+          <div className="border-t border-borde pt-3 space-y-1">
+            <span className="block text-xs font-bold uppercase tracking-wide text-slate-500">
+              Leyenda
+            </span>
+            <p className="text-xs leading-relaxed text-slate-700">{resultado.legend}</p>
+          </div>
+        )}
       </div>
 
       <div className="mt-6 flex flex-col gap-2.5">

@@ -26,6 +26,20 @@ describe('Módulo de Registro de Nuevos Clientes en Web', () => {
 
     const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
       const url = String(input);
+      if (url.includes('/catalogos/correo-disponible')) {
+        const esOcupado = url.includes('ocupado%40correo.com') || url.includes('ocupado@correo.com');
+        return crearRespuestaJson({
+          success: true,
+          message: esOcupado ? 'Este correo electrónico ya está registrado en GestoPago.' : 'Correo electrónico disponible.',
+          data: {
+            correo: esOcupado ? 'ocupado@correo.com' : 'nuevo.cliente@correo.com',
+            disponible: !esOcupado,
+            mensaje: esOcupado
+              ? 'Este correo electrónico ya está registrado en GestoPago.'
+              : 'Correo electrónico disponible.',
+          },
+        });
+      }
       if (url.endsWith('/catalogos/codigo-postal/37600')) {
         return crearRespuestaJson({
           success: true,
@@ -104,7 +118,14 @@ describe('Módulo de Registro de Nuevos Clientes en Web', () => {
     await user.click(screen.getByRole('button', { name: /Siguiente/i }));
     expect(await screen.findByText('Paso 3 de 4')).toBeInTheDocument();
 
-    await user.type(screen.getByLabelText(/Correo electrónico/i), 'nuevo.cliente@correo.com');
+    const correoRegInput = screen.getByLabelText(/Correo electrónico/i);
+    await user.type(correoRegInput, 'ocupado@correo.com');
+    expect(
+      await screen.findByText('Este correo electrónico ya está registrado en GestoPago.'),
+    ).toBeInTheDocument();
+
+    await user.clear(correoRegInput);
+    await user.type(correoRegInput, 'nuevo.cliente@correo.com');
     await user.type(screen.getByLabelText(/Teléfono móvil/i), '5512345678');
     await user.selectOptions(
       screen.getByLabelText(/Ocupación/i),

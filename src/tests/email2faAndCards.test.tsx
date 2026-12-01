@@ -188,6 +188,7 @@ describe('Mejoras Web: Tarjetas de catálogo completas y 2FA por correo Brevo', 
       </MemoryRouter>,
     );
 
+    await user.type(screen.getByLabelText(/Número telefónico/i), '5512345678');
     await user.click(screen.getByRole('button', { name: /Generar OTP/i }));
 
     expect(await screen.findByText('ch***5@gmail.com')).toBeInTheDocument();
