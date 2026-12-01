@@ -189,10 +189,10 @@ describe('Catálogo paginado, logos GestoPago, tarjeta BBVA y validaciones de fo
   it('aplica validaciones de longitud minima, solo letras, sin espacios y cuenta 16 digitos', async () => {
     const user = userEvent.setup();
     const form = crearFormularioRegistroInicial();
-    form.primerNombre = 'Li';
-    expect(validarDatosClienteBase(form)).toContain('3 y 50 caracteres');
+    form.primerNombre = 'L';
+    expect(validarDatosClienteBase(form)).toContain('2 y 50 caracteres');
 
-    form.primerNombre = 'Ana';
+    form.primerNombre = 'Li';
     form.apellidoPaterno = 'Pérez';
     form.apellidoMaterno = 'López';
     form.fechaNacimiento = '1995-05-12';
@@ -244,7 +244,14 @@ describe('Catálogo paginado, logos GestoPago, tarjeta BBVA y validaciones de fo
     await user.type(nombreInput, 'Ana123! ');
     expect(nombreInput).toHaveValue('Ana ');
 
-    const cpInput = screen.getByLabelText(/C\.P\./i);
+    await user.type(screen.getByLabelText(/Apellido paterno/i), 'López');
+    await user.type(screen.getByLabelText(/Apellido materno/i), 'García');
+    await user.type(screen.getByLabelText(/Fecha nacimiento/i), '1996-05-12');
+    await user.type(screen.getByLabelText(/CURP/i), 'LOGA960512MDFRRL09');
+    await user.type(screen.getByLabelText(/RFC/i), 'LOGA960512ABC');
+    await user.click(screen.getByRole('button', { name: /Siguiente/i }));
+
+    const cpInput = await screen.findByLabelText(/C\.P\./i);
     await user.type(cpInput, '06abc00099');
     expect(cpInput).toHaveValue('06000');
 

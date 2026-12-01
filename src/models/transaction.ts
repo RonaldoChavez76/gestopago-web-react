@@ -28,6 +28,7 @@ export interface PurchaseTransactionResult {
   numeroCuenta?: string;
   nuevoSaldoCuenta?: number;
   fechaRegistro?: string;
+  ticketEnviadoPorCorreo?: boolean;
   fechaMostrar: string;
   destinoMostrar: string;
 }
@@ -239,6 +240,7 @@ export function parsePurchaseTransactionResult(
     numeroCuenta: toStringOrUndefined(json.numeroCuenta),
     nuevoSaldoCuenta: toNumberOrUndefined(json.nuevoSaldoCuenta ?? json.saldoCliente),
     fechaRegistro,
+    ticketEnviadoPorCorreo: json.ticketEnviadoPorCorreo === true,
     fechaMostrar,
     destinoMostrar,
   };

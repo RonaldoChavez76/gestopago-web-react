@@ -1,9 +1,8 @@
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   CheckCircle2,
-  Cloud,
   Eye,
   EyeOff,
   Info,
@@ -14,15 +13,7 @@ import {
   Shield,
   UserPlus,
 } from 'lucide-react';
-import {
-  BACKEND_ENVIRONMENTS,
-  type BackendEnvironmentId,
-  type BackendEnvironmentOption,
-  PLATAFORMA_WEB,
-  getEnvironment,
-  setEnvironment,
-  subscribeEnvironment,
-} from '../config/apiConfig';
+import { PLATAFORMA_WEB } from '../config/apiConfig';
 import {
   FieldLiveStatus,
   FormValidationSummaryBar,
@@ -52,16 +43,10 @@ export function LoginPage() {
   const [correo, setCorreo] = useState(() => stateRegistro?.correoRegistrado ?? '');
   const [password, setPassword] = useState('');
   const [mostrarPassword, setMostrarPassword] = useState(false);
+  const [campoActivo, setCampoActivo] = useState<string | null>(null);
   const [errorFormulario, setErrorFormulario] = useState<string | null>(null);
   const [conflictoActivo, setConflictoActivo] = useState<ConflictoSesion | null>(null);
-  const [entornoActual, setEntornoActual] = useState<BackendEnvironmentOption>(() =>
-    getEnvironment(),
-  );
   const envioEnCursoRef = useRef(false);
-
-  useEffect(() => {
-    return subscribeEnvironment((nuevo) => setEntornoActual(nuevo));
-  }, []);
 
   if (estaAutenticado) {
     return <Navigate to="/" replace />;
@@ -168,7 +153,7 @@ export function LoginPage() {
           </p>
         </div>
 
-        <div className="bg-white rounded-2xl border border-borde p-4 space-y-3 shadow-xs">
+        <div className="bg-white rounded-2xl border border-borde p-4 shadow-xs">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-700">
               <Monitor className="w-4 h-4 text-primario" />
@@ -177,25 +162,6 @@ export function LoginPage() {
             <span className="px-3 py-1 rounded-full text-xs font-bold bg-primario-suave text-primario-oscuro">
               Plataforma: {PLATAFORMA_WEB}
             </span>
-          </div>
-
-          <div className="border-t border-borde pt-3 flex items-center gap-2">
-            <Cloud className="w-4 h-4 text-primario shrink-0" />
-            <label htmlFor="entorno-backend" className="sr-only">
-              Entorno Backend
-            </label>
-            <select
-              id="entorno-backend"
-              value={entornoActual.id}
-              onChange={(e) => setEnvironment(e.target.value as BackendEnvironmentId)}
-              className="w-full text-xs sm:text-sm font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer"
-            >
-              {Object.values(BACKEND_ENVIRONMENTS).map((env) => (
-                <option key={env.id} value={env.id}>
-                  {env.etiqueta}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
 
@@ -241,6 +207,8 @@ export function LoginPage() {
                 maxLength={100}
                 placeholder="correo@ejemplo.com"
                 value={correo}
+                onFocus={() => setCampoActivo('correo')}
+                onBlur={() => setCampoActivo((prev) => (prev === 'correo' ? null : prev))}
                 onChange={(e) => {
                   setCorreo(sanitizarSinEspacios(e.target.value, 100));
                   if (errorFormulario) setErrorFormulario(null);
@@ -251,6 +219,7 @@ export function LoginPage() {
             <FieldLiveStatus
               valor={correo}
               error={errorCorreoEnVivo}
+              activo={campoActivo === 'correo'}
               ayudaPendiente="ingresa tu correo electrónico sin espacios (6 a 100 caracteres)"
               ayudaValido="Correo con formato válido"
             />
@@ -269,6 +238,8 @@ export function LoginPage() {
                 maxLength={72}
                 placeholder="Ingresa tu contraseña"
                 value={password}
+                onFocus={() => setCampoActivo('password')}
+                onBlur={() => setCampoActivo((prev) => (prev === 'password' ? null : prev))}
                 onChange={(e) => {
                   setPassword(sanitizarSinEspacios(e.target.value, 72));
                   if (errorFormulario) setErrorFormulario(null);
@@ -287,7 +258,8 @@ export function LoginPage() {
             <FieldLiveStatus
               valor={password}
               error={errorPasswordEnVivo}
-              ayudaPendiente="ingresa tu contraseña de acceso sin espacios"
+              activo={campoActivo === 'password'}
+              ayudaPendiente="ingresa tu contraseña de acceso"
               ayudaValido="Contraseña capturada"
             />
           </div>
