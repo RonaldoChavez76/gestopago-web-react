@@ -156,6 +156,7 @@ describe('Fase 4: Módulo de Compras, Confirmación 2FA y Clasificación de Esta
             numAutorizacion: '18596434',
             monto: 50.0,
             telefono: '5512345678',
+            legend: 'Conserve su comprobante de pago para cualquier aclaración.',
             numeroCuenta: '4229215075268914',
             nuevoSaldoCuenta: 4940.0,
             fecha: '22/Nov/2026 01:02:00',
@@ -178,6 +179,7 @@ describe('Fase 4: Módulo de Compras, Confirmación 2FA y Clasificación de Esta
       </MemoryRouter>,
     );
 
+    await user.type(screen.getByLabelText(/Número telefónico/i), '5512345678');
     await user.click(screen.getByRole('button', { name: /Generar OTP/i }));
     expect(
       await screen.findByText('Código OTP generado en el servidor y autocompletado: 482910'),
@@ -196,6 +198,10 @@ describe('Fase 4: Módulo de Compras, Confirmación 2FA y Clasificación de Esta
     expect(screen.getByText('826364546')).toBeInTheDocument();
     expect(screen.getByText('18596434')).toBeInTheDocument();
     expect(screen.getByText('$4940.00 MXN')).toBeInTheDocument();
+    expect(screen.getByText('Leyenda')).toBeInTheDocument();
+    expect(
+      screen.getByText('Conserve su comprobante de pago para cualquier aclaración.'),
+    ).toBeInTheDocument();
     expect(payloadsRecarga).toHaveLength(1);
     expect(payloadsRecarga[0].codigo2FA).toBe('482910');
     expect(storage.obtenerSesion()?.saldoCuenta).toBe(4940);
@@ -226,6 +232,7 @@ describe('Fase 4: Módulo de Compras, Confirmación 2FA y Clasificación de Esta
       </MemoryRouter>,
     );
 
+    await user.type(screen.getByLabelText(/Número telefónico/i), '5512345678');
     await user.type(screen.getByLabelText(/Código 2FA OTP/i), '482910');
     await user.click(screen.getByRole('button', { name: /Continuar a Confirmación/i }));
     const modal = await screen.findByRole('dialog');
@@ -256,6 +263,7 @@ describe('Fase 4: Módulo de Compras, Confirmación 2FA y Clasificación de Esta
       </MemoryRouter>,
     );
 
+    await user.type(screen.getByLabelText(/Número telefónico/i), '5512345678');
     await user.click(screen.getByRole('button', { name: /Continuar a Confirmación/i }));
 
     expect(

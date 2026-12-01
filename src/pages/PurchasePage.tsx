@@ -55,11 +55,9 @@ export function PurchasePage({
     [transactionServiceOverride, apiClient],
   );
 
-  const [destino, setDestino] = useState(() =>
-    producto ? (producto.esRecarga ? '5512345678' : '9876543210') : '',
-  );
+  const [destino, setDestino] = useState('');
   const [montoTexto, setMontoTexto] = useState(() =>
-    producto ? (producto.precio > 0 ? producto.precio.toFixed(2) : '50.00') : '',
+    producto && producto.precio > 0 ? producto.precio.toFixed(2) : '',
   );
   const [cuenta] = useState(
     () => sesionActual?.numeroCuenta ?? '4229215075268914',
@@ -103,7 +101,7 @@ export function PurchasePage({
   }
 
   const saldoActual = sesionActual?.saldoCuenta;
-  const precioFijo = producto.precio > 0 && producto.esRecarga;
+  const precioFijo = producto.precio > 0;
 
   const destinoLimpio = destino.trim();
   const errorDestinoEnVivo = producto.esRecarga
@@ -175,6 +173,14 @@ export function PurchasePage({
     if (saldoInsuficiente && saldoActual !== undefined) {
       setErrorFormulario(
         `No cuentas con saldo suficiente ($${saldoActual.toFixed(2)} MXN disponibles) para realizar esta compra.`,
+      );
+      return;
+    }
+    if (errorDestinoEnVivo) {
+      setErrorFormulario(
+        producto.esRecarga
+          ? 'Ingresa un número telefónico válido de 10 dígitos antes de solicitar el código OTP.'
+          : 'Ingresa la referencia del servicio antes de solicitar el código OTP.',
       );
       return;
     }
@@ -362,11 +368,18 @@ export function PurchasePage({
 
         <form noValidate onSubmit={manejarContinuar} className="space-y-4">
           <div>
-            <label htmlFor="destino" className="block text-sm font-semibold text-slate-700 mb-1.5">
+            <label htmlFor="destino" className="block text-sm font-semibold text-slate-700 mb-1">
               {producto.esRecarga
                 ? 'Número telefónico (10 dígitos)'
                 : 'Referencia de pago del servicio'}
             </label>
+            <p className="text-xs text-slate-500 mb-1.5">
+              {producto.esRecarga
+                ? 'Ingresa el número celular de 10 dígitos al que se aplicará la recarga.'
+                : `Ingresa el número de contrato, cuenta o referencia impreso en tu recibo${
+                    producto.tipoReferencia ? ` (${producto.tipoReferencia})` : ''
+                  }.`}
+            </p>
             <div className="relative">
               {producto.esRecarga ? (
                 <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -379,7 +392,9 @@ export function PurchasePage({
                 inputMode={producto.esRecarga ? 'numeric' : 'text'}
                 minLength={producto.esRecarga ? 10 : 4}
                 maxLength={producto.esRecarga ? 10 : 40}
-                placeholder={producto.esRecarga ? '5512345678' : 'Referencia de recibo sin espacios'}
+                placeholder={
+                  producto.esRecarga ? 'Ej. 5512345678' : 'Ej. número de contrato o recibo'
+                }
                 value={destino}
                 onFocus={() => setCampoActivo('destino')}
                 onBlur={() => setCampoActivo((prev) => (prev === 'destino' ? null : prev))}
@@ -417,22 +432,33 @@ export function PurchasePage({
                 id="monto"
                 type="text"
                 inputMode="decimal"
+                readOnly={precioFijo}
+                aria-readonly={precioFijo ? 'true' : undefined}
+                placeholder={precioFijo ? undefined : 'Ej. 150.00'}
                 value={montoTexto}
                 onFocus={() => setCampoActivo('monto')}
                 onBlur={() => setCampoActivo((prev) => (prev === 'monto' ? null : prev))}
                 onChange={(e) => {
+                  if (precioFijo) return;
                   setMontoTexto(sanitizarDecimalPositivo(e.target.value));
                   if (errorFormulario) setErrorFormulario(null);
                 }}
-                className="w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20"
+                className={
+                  precioFijo
+                    ? 'w-full rounded-xl border border-borde bg-slate-50 pl-10 pr-10 py-2.5 text-sm font-semibold text-slate-700 focus:outline-none cursor-not-allowed'
+                    : 'w-full rounded-xl border border-borde bg-white pl-10 pr-4 py-2.5 text-sm text-slate-900 focus:border-primario focus:outline-none focus:ring-2 focus:ring-primario/20'
+                }
               />
+              {precioFijo && (
+                <Lock className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2" />
+              )}
             </div>
             <FieldLiveStatus
               valor={montoTexto}
               error={errorMontoEnVivo}
               activo={campoActivo === 'monto'}
               ayudaPendiente="importe positivo en MXN con hasta 2 decimales"
-              ayudaValido="Importe verificado"
+              ayudaValido={precioFijo ? 'Importe fijo del paquete' : 'Importe verificado'}
             />
           </div>
 

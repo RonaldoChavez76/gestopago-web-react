@@ -219,4 +219,28 @@ export class CatalogoRegistroService {
       };
     }
   }
+
+  async verificarCorreoDisponible(
+    correo: string,
+  ): Promise<{ disponible: boolean; mensaje: string }> {
+    const limpio = correo.trim();
+    if (limpio.length === 0) {
+      return { disponible: true, mensaje: '' };
+    }
+    try {
+      const response = await this.apiClient.getJson<Record<string, unknown>>(
+        '/catalogos/correo-disponible',
+        {
+          queryParameters: { correo: limpio },
+          requiereAuth: false,
+        },
+      );
+      const raw = response.data ?? {};
+      const disponible = raw.disponible !== false;
+      const mensaje = String(raw.mensaje ?? '').trim();
+      return { disponible, mensaje };
+    } catch {
+      return { disponible: true, mensaje: '' };
+    }
+  }
 }

@@ -142,6 +142,10 @@ export function RegisterPage({
   const [avisoCp, setAvisoCp] = useState<string | null>(null);
   const [coloniasCp, setColoniasCp] = useState<string[]>([]);
   const ultimoCpConsultadoRef = useRef<string>('');
+  const [verificandoCorreo, setVerificandoCorreo] = useState(false);
+  const [errorCorreoDuplicado, setErrorCorreoDuplicado] = useState<string | null>(null);
+  const ultimoCorreoVerificadoRef = useRef<string>('');
+  const correoReqSeqRef = useRef(0);
   const envioEnCursoRef = useRef(false);
 
   useEffect(() => {
@@ -162,17 +166,50 @@ export function RegisterPage({
   }, [catalogoService]);
 
   const erroresEnVivo = useMemo(() => validarCamposRegistro(form), [form]);
+  const errorCorreoCombinado = erroresEnVivo.correo ?? errorCorreoDuplicado ?? undefined;
   const erroresPasoActual = useMemo(() => {
     const claves = CLAVES_POR_PASO[pasoActual] ?? [];
     const filtrados: Record<string, string> = {};
     for (const clave of claves) {
-      if (erroresEnVivo[clave]) {
-        filtrados[clave] = erroresEnVivo[clave];
+      const err = clave === 'correo' ? errorCorreoCombinado : erroresEnVivo[clave];
+      if (err) {
+        filtrados[clave] = err;
       }
     }
     return filtrados;
-  }, [erroresEnVivo, pasoActual]);
+  }, [erroresEnVivo, errorCorreoCombinado, pasoActual]);
   const totalPendientesPaso = Object.keys(erroresPasoActual).length;
+
+  useEffect(() => {
+    const correoLimpio = form.correo.trim();
+    if (pasoActual !== 3 || erroresEnVivo.correo || correoLimpio.length === 0) {
+      setErrorCorreoDuplicado(null);
+      setVerificandoCorreo(false);
+      return;
+    }
+    if (ultimoCorreoVerificadoRef.current === correoLimpio.toLowerCase()) {
+      return;
+    }
+
+    const seq = ++correoReqSeqRef.current;
+    setVerificandoCorreo(true);
+    const timer = window.setTimeout(() => {
+      void catalogoService.verificarCorreoDisponible(correoLimpio).then((res) => {
+        if (correoReqSeqRef.current !== seq) return;
+        setVerificandoCorreo(false);
+        ultimoCorreoVerificadoRef.current = correoLimpio.toLowerCase();
+        setErrorCorreoDuplicado(
+          res.disponible
+            ? null
+            : res.mensaje || 'Este correo electrónico ya está registrado en GestoPago.',
+        );
+      });
+    }, 350);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [form.correo, pasoActual, erroresEnVivo.correo, catalogoService]);
 
   const municipiosEstadoActual = useMemo(() => {
     const estadoBuscado = form.domicilio.estado.trim().toLowerCase();
@@ -293,12 +330,12 @@ export function RegisterPage({
   const intentoPasoActual = Boolean(intentoPorPaso[pasoActual]);
 
   const tieneErrorVisual = (clave: string, valor: string): boolean => {
-    const err = erroresEnVivo[clave];
+    const err = clave === 'correo' ? errorCorreoCombinado : erroresEnVivo[clave];
     if (!err) return false;
     return valor.trim().length > 0 || intentoPasoActual;
   };
 
-  const avanzarPaso = () => {
+  const avanzarPaso = async () => {
     setErrorMensaje(null);
     if (totalPendientesPaso > 0) {
       setIntentoPorPaso((prev) => ({ ...prev, [pasoActual]: true }));
@@ -308,6 +345,23 @@ export function RegisterPage({
         } del Paso ${pasoActual} antes de continuar.`,
       );
       return;
+    }
+    if (pasoActual === 3) {
+      const correoLimpio = form.correo.trim();
+      if (ultimoCorreoVerificadoRef.current !== correoLimpio.toLowerCase()) {
+        setVerificandoCorreo(true);
+        const res = await catalogoService.verificarCorreoDisponible(correoLimpio);
+        setVerificandoCorreo(false);
+        ultimoCorreoVerificadoRef.current = correoLimpio.toLowerCase();
+        if (!res.disponible) {
+          const msg = res.mensaje || 'Este correo electrónico ya está registrado en GestoPago.';
+          setErrorCorreoDuplicado(msg);
+          setIntentoPorPaso((prev) => ({ ...prev, 3: true }));
+          setErrorMensaje(msg);
+          return;
+        }
+        setErrorCorreoDuplicado(null);
+      }
     }
     setCampoActivo(null);
     setPasoActual((prev) => Math.min(4, prev + 1));
@@ -322,7 +376,7 @@ export function RegisterPage({
   const manejarSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (pasoActual < 4) {
-      avanzarPaso();
+      await avanzarPaso();
       return;
     }
     if (cargando || envioEnCursoRef.current) {
@@ -1093,16 +1147,25 @@ export function RegisterPage({
                     maxLength={100}
                     placeholder="correo@ejemplo.com"
                     value={form.correo}
-                    onChange={(e) => actualizarCampo('correo', sanitizarSinEspacios(e.target.value, 100))}
+                    onChange={(e) => {
+                      ultimoCorreoVerificadoRef.current = '';
+                      setErrorCorreoDuplicado(null);
+                      actualizarCampo('correo', sanitizarSinEspacios(e.target.value, 100));
+                    }}
                     className={claseInput(tieneErrorVisual('correo', form.correo))}
                   />
+                  {verificandoCorreo && (
+                    <p className="mt-1 text-[11px] font-medium text-primario-oscuro">
+                      Verificando disponibilidad del correo...
+                    </p>
+                  )}
                   <FieldLiveStatus
                     valor={form.correo}
-                    error={erroresEnVivo.correo}
+                    error={errorCorreoCombinado}
                     activo={campoActivo === 'reg-correo'}
                     mostrarErrorVacio={intentoPasoActual}
                     ayudaPendiente="correo válido sin espacios (6 a 100 caracteres)"
-                    ayudaValido="Correo válido"
+                    ayudaValido="Correo disponible"
                   />
                 </div>
 
@@ -1398,8 +1461,9 @@ export function RegisterPage({
               {pasoActual < 4 ? (
                 <button
                   type="button"
-                  onClick={avanzarPaso}
-                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primario px-6 py-3 text-sm font-semibold text-white hover:bg-primario-oscuro transition-colors cursor-pointer"
+                  disabled={verificandoCorreo}
+                  onClick={() => void avanzarPaso()}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-primario px-6 py-3 text-sm font-semibold text-white hover:bg-primario-oscuro disabled:opacity-60 transition-colors cursor-pointer"
                 >
                   <span>Siguiente</span>
                   <ArrowRight className="w-4 h-4" />
