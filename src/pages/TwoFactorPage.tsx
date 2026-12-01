@@ -51,6 +51,7 @@ export function TwoFactorPage() {
   );
   const [errorMensaje, setErrorMensaje] = useState<string | null>(null);
   const [avisoReenvio, setAvisoReenvio] = useState<string | null>(null);
+  const [campoActivo, setCampoActivo] = useState<string | null>(null);
   const operacionEnCursoRef = useRef(false);
 
   useEffect(() => {
@@ -320,6 +321,8 @@ export function TwoFactorPage() {
               maxLength={6}
               placeholder="Ej. 482910"
               value={codigoOtpInput}
+              onFocus={() => setCampoActivo('otp')}
+              onBlur={() => setCampoActivo((prev) => (prev === 'otp' ? null : prev))}
               onChange={(e) => {
                 setCodigoOtpInput(sanitizarSoloDigitos(e.target.value, 6));
                 if (errorMensaje) setErrorMensaje(null);
@@ -329,6 +332,7 @@ export function TwoFactorPage() {
             <FieldLiveStatus
               valor={codigoOtpInput}
               error={errorOtpEnVivo}
+              activo={campoActivo === 'otp'}
               ayudaPendiente="6 dígitos numéricos exactos sin espacios"
               ayudaValido="Código OTP de 6 dígitos listo para validar"
             />

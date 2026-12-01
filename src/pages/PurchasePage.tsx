@@ -72,6 +72,7 @@ export function PurchasePage({
   const [solicitandoOtp, setSolicitandoOtp] = useState(false);
   const [procesando, setProcesando] = useState(false);
   const [modalConfirmarAbierto, setModalConfirmarAbierto] = useState(false);
+  const [campoActivo, setCampoActivo] = useState<string | null>(null);
   const [errorFormulario, setErrorFormulario] = useState<string | null>(null);
   const [resultadoOperacion, setResultadoOperacion] =
     useState<PurchaseTransactionResult | null>(null);
@@ -380,6 +381,8 @@ export function PurchasePage({
                 maxLength={producto.esRecarga ? 10 : 40}
                 placeholder={producto.esRecarga ? '5512345678' : 'Referencia de recibo sin espacios'}
                 value={destino}
+                onFocus={() => setCampoActivo('destino')}
+                onBlur={() => setCampoActivo((prev) => (prev === 'destino' ? null : prev))}
                 onChange={(e) => {
                   setDestino(
                     producto.esRecarga
@@ -394,6 +397,7 @@ export function PurchasePage({
             <FieldLiveStatus
               valor={destino}
               error={errorDestinoEnVivo}
+              activo={campoActivo === 'destino'}
               ayudaPendiente={
                 producto.esRecarga
                   ? '10 dígitos numéricos del celular sin espacios'
@@ -414,6 +418,8 @@ export function PurchasePage({
                 type="text"
                 inputMode="decimal"
                 value={montoTexto}
+                onFocus={() => setCampoActivo('monto')}
+                onBlur={() => setCampoActivo((prev) => (prev === 'monto' ? null : prev))}
                 onChange={(e) => {
                   setMontoTexto(sanitizarDecimalPositivo(e.target.value));
                   if (errorFormulario) setErrorFormulario(null);
@@ -424,6 +430,7 @@ export function PurchasePage({
             <FieldLiveStatus
               valor={montoTexto}
               error={errorMontoEnVivo}
+              activo={campoActivo === 'monto'}
               ayudaPendiente="importe positivo en MXN con hasta 2 decimales"
               ayudaValido="Importe verificado"
             />
@@ -473,6 +480,8 @@ export function PurchasePage({
                   maxLength={6}
                   placeholder="Ingresa el código de 6 dígitos"
                   value={codigo2FA}
+                  onFocus={() => setCampoActivo('codigo2FA')}
+                  onBlur={() => setCampoActivo((prev) => (prev === 'codigo2FA' ? null : prev))}
                   onChange={(e) => {
                     setCodigo2FA(e.target.value.replace(/[^0-9]/g, '').slice(0, 6));
                     if (errorFormulario) setErrorFormulario(null);
@@ -493,6 +502,7 @@ export function PurchasePage({
             <FieldLiveStatus
               valor={codigo2FA}
               error={errorOtpEnVivo}
+              activo={campoActivo === 'codigo2FA'}
               ayudaPendiente="código OTP de 6 dígitos para autorizar el cargo"
               ayudaValido="Código OTP de 6 dígitos completo"
             />

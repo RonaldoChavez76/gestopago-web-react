@@ -58,6 +58,7 @@ export function ExecutiveClientEditModal({
   const [form, setForm] = useState<ClientePerfil | null>(cliente);
   const [guardando, setGuardando] = useState(false);
   const [intentoEnvio, setIntentoEnvio] = useState(false);
+  const [campoActivo, setCampoActivo] = useState<string | null>(null);
   const [errorMensaje, setErrorMensaje] = useState<string | null>(null);
   const envioEnCursoRef = useRef(false);
 
@@ -202,7 +203,22 @@ export function ExecutiveClientEditModal({
             Cargando expediente completo del cliente...
           </div>
         ) : (
-          <form noValidate onSubmit={(e) => void manejarGuardar(e)} className="space-y-5">
+          <form
+            noValidate
+            onSubmit={(e) => void manejarGuardar(e)}
+            onFocusCapture={(e) => {
+              if (e.target instanceof HTMLElement && e.target.id) {
+                setCampoActivo(e.target.id);
+              }
+            }}
+            onBlurCapture={(e) => {
+              if (e.target instanceof HTMLElement && e.target.id) {
+                const id = e.target.id;
+                setCampoActivo((prev) => (prev === id ? null : prev));
+              }
+            }}
+            className="space-y-5"
+          >
             {errorMensaje && (
               <div
                 role="alert"
@@ -226,17 +242,18 @@ export function ExecutiveClientEditModal({
                   <input
                     id="ej-edit-primer-nombre"
                     type="text"
-                    minLength={3}
+                    minLength={2}
                     maxLength={50}
                     value={form.primerNombre}
                     onChange={(e) => actualizarCampo('primerNombre', sanitizarSoloLetras(e.target.value, 50))}
                     className={claseInput(tieneErrorVisual('primerNombre', form.primerNombre))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-primer-nombre'}
                     valor={form.primerNombre}
                     error={erroresEnVivo.primerNombre}
                     mostrarErrorVacio={intentoEnvio}
-                    ayudaPendiente="3 a 50 letras"
+                    ayudaPendiente="2 a 50 letras"
                     ayudaValido="Válido"
                   />
                 </div>
@@ -253,10 +270,11 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('segundoNombre', form.segundoNombre))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-segundo-nombre'}
                     valor={form.segundoNombre}
                     error={erroresEnVivo.segundoNombre}
                     requerido={false}
-                    ayudaPendiente="3 a 50 letras si aplica"
+                    ayudaPendiente="2 a 50 letras si aplica"
                     ayudaValido="Válido"
                   />
                 </div>
@@ -267,7 +285,7 @@ export function ExecutiveClientEditModal({
                   <input
                     id="ej-edit-apellido-paterno"
                     type="text"
-                    minLength={3}
+                    minLength={2}
                     maxLength={50}
                     value={form.apellidoPaterno}
                     onChange={(e) =>
@@ -276,10 +294,11 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('apellidoPaterno', form.apellidoPaterno))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-apellido-paterno'}
                     valor={form.apellidoPaterno}
                     error={erroresEnVivo.apellidoPaterno}
                     mostrarErrorVacio={intentoEnvio}
-                    ayudaPendiente="3 a 50 letras"
+                    ayudaPendiente="2 a 50 letras"
                     ayudaValido="Válido"
                   />
                 </div>
@@ -290,7 +309,7 @@ export function ExecutiveClientEditModal({
                   <input
                     id="ej-edit-apellido-materno"
                     type="text"
-                    minLength={3}
+                    minLength={2}
                     maxLength={50}
                     value={form.apellidoMaterno}
                     onChange={(e) =>
@@ -299,10 +318,11 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('apellidoMaterno', form.apellidoMaterno))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-apellido-materno'}
                     valor={form.apellidoMaterno}
                     error={erroresEnVivo.apellidoMaterno}
                     mostrarErrorVacio={intentoEnvio}
-                    ayudaPendiente="3 a 50 letras"
+                    ayudaPendiente="2 a 50 letras"
                     ayudaValido="Válido"
                   />
                 </div>
@@ -320,6 +340,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('correo', form.correo))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-correo'}
                     valor={form.correo}
                     error={erroresEnVivo.correo}
                     mostrarErrorVacio={intentoEnvio}
@@ -344,6 +365,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('telefonoMovil', form.telefonoMovil))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-telefono'}
                     valor={form.telefonoMovil}
                     error={erroresEnVivo.telefonoMovil}
                     mostrarErrorVacio={intentoEnvio}
@@ -367,6 +389,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('telefonoAlternativo', form.telefonoAlternativo))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-telefono-alt'}
                     valor={form.telefonoAlternativo}
                     error={erroresEnVivo.telefonoAlternativo}
                     requerido={false}
@@ -386,6 +409,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('fechaNacimiento', form.fechaNacimiento))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-nacimiento'}
                     valor={form.fechaNacimiento}
                     error={erroresEnVivo.fechaNacimiento}
                     mostrarErrorVacio={intentoEnvio}
@@ -407,6 +431,7 @@ export function ExecutiveClientEditModal({
                     <option value="FEMENINO">FEMENINO</option>
                   </select>
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-sexo'}
                     valor={form.sexo}
                     error={erroresEnVivo.sexo}
                     mostrarErrorVacio={intentoEnvio}
@@ -428,6 +453,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('nacionalidad', form.nacionalidad))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-nacionalidad'}
                     valor={form.nacionalidad}
                     error={erroresEnVivo.nacionalidad}
                     mostrarErrorVacio={intentoEnvio}
@@ -449,6 +475,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('estadoCivil', form.estadoCivil))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-estado-civil'}
                     valor={form.estadoCivil}
                     error={erroresEnVivo.estadoCivil}
                     mostrarErrorVacio={intentoEnvio}
@@ -470,6 +497,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('ocupacion', form.ocupacion))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-ocupacion'}
                     valor={form.ocupacion}
                     error={erroresEnVivo.ocupacion}
                     mostrarErrorVacio={intentoEnvio}
@@ -491,6 +519,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('empresa', form.empresa))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-empresa'}
                     valor={form.empresa}
                     error={erroresEnVivo.empresa}
                     mostrarErrorVacio={intentoEnvio}
@@ -511,6 +540,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('ingresoMensual', form.ingresoMensual))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-ingreso'}
                     valor={form.ingresoMensual}
                     error={erroresEnVivo.ingresoMensual}
                     mostrarErrorVacio={intentoEnvio}
@@ -543,6 +573,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-calle'}
                     valor={form.domicilio.calle}
                     error={erroresEnVivo['domicilio.calle']}
                     mostrarErrorVacio={intentoEnvio}
@@ -568,6 +599,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-num-ext'}
                     valor={form.domicilio.numeroExterior}
                     error={erroresEnVivo['domicilio.numeroExterior']}
                     mostrarErrorVacio={intentoEnvio}
@@ -592,6 +624,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-num-int'}
                     valor={form.domicilio.numeroInterior}
                     error={erroresEnVivo['domicilio.numeroInterior']}
                     requerido={false}
@@ -615,6 +648,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-colonia'}
                     valor={form.domicilio.colonia}
                     error={erroresEnVivo['domicilio.colonia']}
                     mostrarErrorVacio={intentoEnvio}
@@ -638,6 +672,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-municipio'}
                     valor={form.domicilio.municipio}
                     error={erroresEnVivo['domicilio.municipio']}
                     mostrarErrorVacio={intentoEnvio}
@@ -661,6 +696,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-estado'}
                     valor={form.domicilio.estado}
                     error={erroresEnVivo['domicilio.estado']}
                     mostrarErrorVacio={intentoEnvio}
@@ -687,6 +723,7 @@ export function ExecutiveClientEditModal({
                     )}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-cp'}
                     valor={form.domicilio.codigoPostal}
                     error={erroresEnVivo['domicilio.codigoPostal']}
                     mostrarErrorVacio={intentoEnvio}
@@ -708,6 +745,7 @@ export function ExecutiveClientEditModal({
                     className={claseInput(tieneErrorVisual('domicilio.pais', form.domicilio.pais))}
                   />
                   <FieldLiveStatus
+                    activo={campoActivo === 'ej-edit-pais'}
                     valor={form.domicilio.pais}
                     error={erroresEnVivo['domicilio.pais']}
                     mostrarErrorVacio={intentoEnvio}

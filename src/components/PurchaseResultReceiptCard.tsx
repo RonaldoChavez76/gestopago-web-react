@@ -114,6 +114,11 @@ export function PurchaseResultReceiptCard({
             {config.avisoAdicional}
           </p>
         )}
+        {resultado.exitoso && resultado.ticketEnviadoPorCorreo && (
+          <p className="mt-2 rounded-lg bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-800 border border-emerald-200">
+            Ticket enviado a tu correo electrónico.
+          </p>
+        )}
       </div>
 
       <div className="mt-6 rounded-xl bg-fondo border border-borde p-4 space-y-2.5 text-sm">

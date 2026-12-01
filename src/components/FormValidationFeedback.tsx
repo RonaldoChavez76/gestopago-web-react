@@ -7,6 +7,7 @@ export interface FieldLiveStatusProps {
   ayudaPendiente: string;
   ayudaValido?: string;
   mostrarErrorVacio?: boolean;
+  activo?: boolean;
 }
 
 export function FieldLiveStatus({
@@ -16,9 +17,35 @@ export function FieldLiveStatus({
   ayudaPendiente,
   ayudaValido = 'Dato válido',
   mostrarErrorVacio = false,
+  activo = false,
 }: FieldLiveStatusProps) {
   const limpio = valor.trim();
   const estaVacio = limpio.length === 0;
+
+  if (!activo) {
+    if (estaVacio) {
+      if (requerido && mostrarErrorVacio && error) {
+        return (
+          <p className="mt-1 flex items-start gap-1 text-[11px] font-medium text-red-600">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>{error}</span>
+          </p>
+        );
+      }
+      return null;
+    }
+
+    if (error) {
+      return (
+        <p className="mt-1 flex items-start gap-1 text-[11px] font-medium text-red-600">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span>{error}</span>
+        </p>
+      );
+    }
+
+    return null;
+  }
 
   if (estaVacio) {
     if (requerido && mostrarErrorVacio && error) {
@@ -62,21 +89,22 @@ export interface PasswordLiveChecklistProps {
   password: string;
   confirmarPassword?: string;
   passwordActualParaComparar?: string;
+  visible?: boolean;
 }
 
 export function PasswordLiveChecklist({
   password,
   confirmarPassword,
   passwordActualParaComparar,
+  visible = true,
 }: PasswordLiveChecklistProps) {
+  if (!visible) {
+    return null;
+  }
   const reglas = [
     {
       etiqueta: 'Entre 8 y 12 caracteres',
       cumple: password.length >= 8 && password.length <= 12,
-    },
-    {
-      etiqueta: 'Sin espacios en blanco',
-      cumple: password.length > 0 && !/\s/.test(password),
     },
     {
       etiqueta: 'Al menos una letra mayúscula (A-Z)',

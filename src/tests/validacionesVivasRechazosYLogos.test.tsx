@@ -165,7 +165,7 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
     expect(rechazo44.motivoRechazo).toContain('Servicio no asignado al distribuidor');
   });
 
-  it('muestra validaciones en todo momento y bloquea peticiones HTTP en blanco en Login, Registro y Compra OTP', async () => {
+  it('muestra validaciones en vivo solo en el campo activo, conserva errores al salir del campo y bloquea envíos inválidos', async () => {
     const user = userEvent.setup();
     const storage = new SessionStorageService();
     const fetchMock = vi.fn<typeof fetch>();
@@ -180,12 +180,26 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
     );
 
     expect(
+      screen.queryByText(/Falta: ingresa tu correo electrónico sin espacios/i),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/Falta: ingresa tu contraseña de acceso/i),
+    ).not.toBeInTheDocument();
+
+    const correoLogin = screen.getByLabelText(/Correo electrónico/i);
+    await user.click(correoLogin);
+    expect(
       screen.getByText(/Falta: ingresa tu correo electrónico sin espacios/i),
     ).toBeInTheDocument();
     expect(
-      screen.getByText(/Falta: ingresa tu contraseña de acceso sin espacios/i),
-    ).toBeInTheDocument();
+      screen.queryByText(/Falta: ingresa tu contraseña de acceso/i),
+    ).not.toBeInTheDocument();
 
+    await user.type(correoLogin, 'mal');
+    await user.tab();
+    expect(screen.getByText(/Formato de correo inválido/i)).toBeInTheDocument();
+
+    await user.clear(correoLogin);
     await user.click(screen.getByRole('button', { name: /Iniciar Sesión con 2FA/i }));
     expect(fetchMock).not.toHaveBeenCalled();
     unmountLogin();
@@ -198,11 +212,19 @@ describe('Validaciones siempre visibles, prevención de peticiones innecesarias,
       </MemoryRouter>,
     );
 
-    expect(screen.getByText('Requisitos de contraseña en tiempo real:')).toBeInTheDocument();
-    expect(screen.getByText('Entre 8 y 12 caracteres')).toBeInTheDocument();
-    expect(screen.getAllByText(/Falta:/i).length).toBeGreaterThan(5);
+    expect(screen.queryByText(/Falta:/i)).not.toBeInTheDocument();
+    const primerNombre = screen.getByLabelText(/Primer nombre/i);
+    await user.click(primerNombre);
+    expect(screen.getByText(/Falta: 2 a 50 letras \(sin números\)/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /Registrar Cuenta/i }));
+    await user.type(primerNombre, 'A');
+    await user.tab();
+    expect(screen.getByText(/entre 2 y 50 caracteres/i)).toBeInTheDocument();
+
+    await user.clear(primerNombre);
+    fetchMock.mockClear();
+    await user.click(screen.getByRole('button', { name: /Siguiente/i }));
+    expect(screen.getAllByText(/obligatorio|Falta|Formato|CURP|RFC/i).length).toBeGreaterThan(2);
     expect(fetchMock).not.toHaveBeenCalled();
     unmountRegistro();
 

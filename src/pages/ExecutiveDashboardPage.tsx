@@ -118,6 +118,7 @@ export function ExecutiveDashboardPage({
   const [cargandoCuentas, setCargandoCuentas] = useState(false);
 
   const [usuarioIdInput, setUsuarioIdInput] = useState('');
+  const [campoActivo, setCampoActivo] = useState<string | null>(null);
   const [usuarioConsultado, setUsuarioConsultado] =
     useState<UsuarioResumenEjecutivo | null>(null);
   const [cargandoUsuario, setCargandoUsuario] = useState(false);
@@ -1249,6 +1250,8 @@ export function ExecutiveDashboardPage({
                     inputMode="numeric"
                     placeholder="Ej. 2"
                     value={usuarioIdInput}
+                    onFocus={() => setCampoActivo('usuarioId')}
+                    onBlur={() => setCampoActivo((prev) => (prev === 'usuarioId' ? null : prev))}
                     onChange={(e) => setUsuarioIdInput(e.target.value.replace(/[^0-9]/g, ''))}
                     className={INPUT_CLASS}
                   />
@@ -1265,6 +1268,7 @@ export function ExecutiveDashboardPage({
               <FieldLiveStatus
                 valor={usuarioIdInput}
                 error={errorVivoUsuarioId}
+                activo={campoActivo === 'usuarioId'}
                 ayudaPendiente="ingresa un ID numérico positivo de usuario"
                 ayudaValido="ID de usuario listo para consultar"
               />
@@ -1423,12 +1427,15 @@ export function ExecutiveDashboardPage({
                     maxLength={64}
                     placeholder="Ej. 7501234567890"
                     value={auditoriaUpc}
+                    onFocus={() => setCampoActivo('upc')}
+                    onBlur={() => setCampoActivo((prev) => (prev === 'upc' ? null : prev))}
                     onChange={(e) => setAuditoriaUpc(sanitizarSinEspacios(e.target.value, 64))}
                     className={INPUT_CLASS}
                   />
                   <FieldLiveStatus
                     valor={auditoriaUpc}
                     error={errorVivoUpc}
+                    activo={campoActivo === 'upc'}
                     ayudaPendiente="ingresa un folio UPC sin espacios (3 a 64 caracteres)"
                     ayudaValido="Folio UPC con formato válido"
                   />
