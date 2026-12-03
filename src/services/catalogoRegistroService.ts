@@ -109,6 +109,22 @@ export const OCUPACIONES_FALLBACK: string[] = [
   'Jubilado / Pensionado',
 ];
 
+export interface IngresoMensualItem {
+  etiqueta: string;
+  valor: string;
+}
+
+export const INGRESOS_MENSUALES_FALLBACK: IngresoMensualItem[] = [
+  { etiqueta: 'Menos de $5,000 MXN', valor: '4000' },
+  { etiqueta: '$5,000 a $10,000 MXN', valor: '7500' },
+  { etiqueta: '$10,001 a $15,000 MXN', valor: '12500' },
+  { etiqueta: '$15,001 a $25,000 MXN', valor: '20000' },
+  { etiqueta: '$25,001 a $40,000 MXN', valor: '32500' },
+  { etiqueta: '$40,001 a $60,000 MXN', valor: '50000' },
+  { etiqueta: '$60,001 a $100,000 MXN', valor: '80000' },
+  { etiqueta: 'Más de $100,000 MXN', valor: '120000' },
+];
+
 export class CatalogoRegistroService {
   private readonly apiClient: ApiClient;
 
@@ -172,6 +188,30 @@ export class CatalogoRegistroService {
       return OCUPACIONES_FALLBACK;
     }
     return OCUPACIONES_FALLBACK;
+  }
+
+  async obtenerIngresosMensuales(): Promise<IngresoMensualItem[]> {
+    try {
+      const response = await this.apiClient.getJson<Record<string, unknown>[]>(
+        '/catalogos/ingresos-mensuales',
+        { requiereAuth: false },
+      );
+      if (Array.isArray(response.data) && response.data.length > 0) {
+        const lista = response.data
+          .map((item) => {
+            const num = Number(item.valor);
+            return {
+              etiqueta: String(item.etiqueta ?? '').trim(),
+              valor: Number.isFinite(num) && num > 0 ? String(num) : '',
+            };
+          })
+          .filter((item) => item.etiqueta.length > 0 && item.valor.length > 0);
+        if (lista.length > 0) return lista;
+      }
+    } catch {
+      return INGRESOS_MENSUALES_FALLBACK;
+    }
+    return INGRESOS_MENSUALES_FALLBACK;
   }
 
   async consultarCodigoPostal(codigoPostal: string): Promise<CodigoPostalResultado> {

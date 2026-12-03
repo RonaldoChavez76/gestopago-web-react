@@ -132,7 +132,7 @@ describe('Módulo de Registro de Nuevos Clientes en Web', () => {
       'Ingeniero en sistemas / Tecnología',
     );
     await user.type(screen.getByLabelText(/Empresa/i), 'Tech MX');
-    await user.type(screen.getByLabelText(/Ingreso mensual/i), '20000');
+    await user.selectOptions(screen.getByLabelText(/Ingreso mensual/i), '20000');
 
     await user.click(screen.getByRole('button', { name: /Siguiente/i }));
     expect(await screen.findByText('Paso 4 de 4')).toBeInTheDocument();
@@ -149,6 +149,7 @@ describe('Módulo de Registro de Nuevos Clientes en Web', () => {
     expect(payloadEnviado!['correo']).toBe('nuevo.cliente@correo.com');
     expect(payloadEnviado!['nacionalidad']).toBe('Mexicana');
     expect(payloadEnviado!['ocupacion']).toBe('Ingeniero en sistemas / Tecnología');
+    expect(payloadEnviado!['ingresoMensual']).toBe(20000);
     const dom = payloadEnviado!['domicilio'] as Record<string, unknown>;
     expect(dom['codigoPostal']).toBe('37600');
     expect(dom['estado']).toBe('Guanajuato');

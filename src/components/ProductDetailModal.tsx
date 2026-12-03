@@ -101,7 +101,7 @@ export function ProductDetailModal({
 
         <div className="mt-5">
           <h3 className="text-sm font-bold text-slate-900">Descripción del producto</h3>
-          <p className="mt-1.5 text-sm text-slate-600 leading-relaxed">{producto.descripcion}</p>
+          <p className="mt-1.5 text-sm text-slate-600 leading-relaxed whitespace-pre-line">{producto.descripcion}</p>
         </div>
 
         <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">

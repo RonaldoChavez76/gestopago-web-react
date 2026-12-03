@@ -213,7 +213,7 @@ export function PurchaseResultReceiptCard({
             <span className="block text-xs font-bold uppercase tracking-wide text-slate-500">
               Leyenda
             </span>
-            <p className="text-xs leading-relaxed text-slate-700">{resultado.legend}</p>
+            <p className="text-xs leading-relaxed text-slate-700 whitespace-pre-line">{resultado.legend}</p>
           </div>
         )}
       </div>
