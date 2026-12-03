@@ -28,7 +28,6 @@ import {
   sanitizarCalle,
   sanitizarColonia,
   sanitizarCurp,
-  sanitizarDecimalPositivo,
   sanitizarLugar,
   sanitizarNumeroDomicilio,
   sanitizarRfc,
@@ -42,9 +41,11 @@ import {
 import {
   CatalogoRegistroService,
   ESTADOS_MEXICO_FALLBACK,
+  INGRESOS_MENSUALES_FALLBACK,
   NACIONALIDADES_FALLBACK,
   OCUPACIONES_FALLBACK,
   type EstadoMunicipiosItem,
+  type IngresoMensualItem,
   type NacionalidadItem,
 } from '../services/catalogoRegistroService';
 import { ClienteService } from '../services/clienteService';
@@ -134,6 +135,7 @@ export function RegisterPage({
   const [estadosCatalogo, setEstadosCatalogo] = useState<EstadoMunicipiosItem[]>(ESTADOS_MEXICO_FALLBACK);
   const [nacionalidadesCatalogo, setNacionalidadesCatalogo] = useState<NacionalidadItem[]>(NACIONALIDADES_FALLBACK);
   const [ocupacionesCatalogo, setOcupacionesCatalogo] = useState<string[]>(OCUPACIONES_FALLBACK);
+  const [ingresosCatalogo, setIngresosCatalogo] = useState<IngresoMensualItem[]>(INGRESOS_MENSUALES_FALLBACK);
 
   const [usandoOtraNacionalidad, setUsandoOtraNacionalidad] = useState(false);
   const [usandoOtraOcupacion, setUsandoOtraOcupacion] = useState(false);
@@ -154,11 +156,13 @@ export function RegisterPage({
       catalogoService.obtenerEstados(),
       catalogoService.obtenerNacionalidades(),
       catalogoService.obtenerOcupaciones(),
-    ]).then(([estados, nacionalidades, ocupaciones]) => {
+      catalogoService.obtenerIngresosMensuales(),
+    ]).then(([estados, nacionalidades, ocupaciones, ingresos]) => {
       if (cancelado) return;
       if (estados.length > 0) setEstadosCatalogo(estados);
       if (nacionalidades.length > 0) setNacionalidadesCatalogo(nacionalidades);
       if (ocupaciones.length > 0) setOcupacionesCatalogo(ocupaciones);
+      if (ingresos.length > 0) setIngresosCatalogo(ingresos);
     });
     return () => {
       cancelado = true;
@@ -1290,23 +1294,25 @@ export function RegisterPage({
                   <label htmlFor="reg-ingreso" className="block text-xs font-semibold text-slate-700 mb-1">
                     Ingreso mensual (MXN) *
                   </label>
-                  <input
+                  <select
                     id="reg-ingreso"
-                    type="text"
-                    inputMode="decimal"
-                    placeholder="Ej. 20000.00"
                     value={form.ingresoMensual}
-                    onChange={(e) =>
-                      actualizarCampo('ingresoMensual', sanitizarDecimalPositivo(e.target.value))
-                    }
+                    onChange={(e) => actualizarCampo('ingresoMensual', e.target.value)}
                     className={claseInput(tieneErrorVisual('ingresoMensual', form.ingresoMensual))}
-                  />
+                  >
+                    <option value="">Selecciona tu ingreso mensual...</option>
+                    {ingresosCatalogo.map((item) => (
+                      <option key={item.valor} value={item.valor}>
+                        {item.etiqueta}
+                      </option>
+                    ))}
+                  </select>
                   <FieldLiveStatus
                     valor={form.ingresoMensual}
                     error={erroresEnVivo.ingresoMensual}
                     activo={campoActivo === 'reg-ingreso'}
                     mostrarErrorVacio={intentoPasoActual}
-                    ayudaPendiente="monto positivo en MXN (máx. 2 decimales)"
+                    ayudaPendiente="selecciona tu rango de ingreso mensual"
                     ayudaValido="Ingreso mensual válido"
                   />
                 </div>
